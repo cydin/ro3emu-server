@@ -15,7 +15,7 @@ internal sealed partial class BotBrain
     /// <summary>It stands this close to its captain, starts after him beyond <see cref="Loose"/>, breaks off a fight beyond
     /// <see cref="Leash"/> and is put beside him beyond <see cref="Lost"/>.</summary>
     private const float Near = 2.5f, Loose = 5f, Leash = 20f, Lost = 45f;
-    private static readonly TimeSpan Alone = TimeSpan.FromMinutes(2), Stuck = TimeSpan.FromSeconds(12), Again = TimeSpan.FromSeconds(5);
+    private static readonly TimeSpan Alone = TimeSpan.FromMinutes(2), Stuck = TimeSpan.FromSeconds(12), Patience = TimeSpan.FromSeconds(25), Again = TimeSpan.FromSeconds(5);
     private static readonly TimeSpan BookLife = TimeSpan.FromSeconds(30);
 
     /// <summary>The bots' parties, by bot: copied from TeamService on the world's loop at each change, so that a map's loop never
@@ -56,7 +56,7 @@ internal sealed partial class BotBrain
         if (Captain(party) is not { } captain) { Orphaned(bot, c, now); return; }
         c.AloneSince = null;
         if (RunOver(bot, c, now)) return;
-        if (bot.Dead && (bot.InstanceId == 0 || captain.InstanceId == bot.InstanceId || captain.SceneLoading)) { Down(bot, mind, c, now); return; }
+        if (bot.Dead && (bot.InstanceId == 0 || captain.InstanceId == bot.InstanceId || captain.SceneLoading)) { Down(bot, mind, c, party.Members, now); return; }
         if (!bot.Dead) c.DownSince = null;
         if (mind.State == BotMind.Phase.Reviving) Stand(mind);
         if (captain.SceneLoading) { if (mind.State == BotMind.Phase.Walking) StopHere(bot, mind); return; }
@@ -107,7 +107,7 @@ internal sealed partial class BotBrain
             if (now >= c.NextRequest || c.DownSince != null) LeaveRoom(bot, mind, c, now);
             return;
         }
-        if (bot.Dead) { Down(bot, mind, c, now); return; }
+        if (bot.Dead) { Down(bot, mind, c, [], now); return; }
         c.DownSince = null;
         if (now < c.NextRequest) return;
         Disarm(bot, mind);
@@ -173,8 +173,9 @@ internal sealed partial class BotBrain
         Send(bot, TeamService.TeamOperate, new TeamOperateReq { Oper = TeamOperationType.TeamOperTypeChangeLeader, TargetGuid = role.Id });
     }
 
-    /// <summary>Dead: it waits a while for a resurrection, then asks for the map's own revive (31013) until it is up.</summary>
-    private void Down(GameSession bot, BotMind mind, BotCompanion c, TimeSpan now)
+    /// <summary>Dead: it waits a while for a resurrection, longer with a healer of ours at hand, then asks for the map's own revive
+    /// (31013) until it is up.</summary>
+    private void Down(GameSession bot, BotMind mind, BotCompanion c, long[] party, TimeSpan now)
     {
         if (c.DownSince == null)
         {
@@ -187,7 +188,7 @@ internal sealed partial class BotBrain
             mind.State = BotMind.Phase.Reviving;
             c.NextRequest = now + TimeSpan.FromSeconds(8);
         }
-        if (now < c.NextRequest) return;
+        if (now < c.NextRequest || now - c.DownSince < Patience && HelpIsNear(bot, party)) return;
         c.NextRequest = now + Again;
         Send(bot, CombatService.Relive, new EntityReliveReq());
     }
@@ -229,6 +230,7 @@ internal sealed partial class BotBrain
     {
         float d = Distance(bot.Position.X, bot.Position.Z, captain.Position.X, captain.Position.Z);
         if (d <= Leash) { c.LastNear = now; return false; }
+        if (d <= Lost && Casting(bot)) return false; // the heal or the resurrection first
         mind.Target = null;
         if ((d > Lost || now - c.LastNear > Stuck) && !CombatService.Airborne(captain))
         {

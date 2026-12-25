@@ -72,6 +72,7 @@ internal sealed class BotSkillBook
             case BotSkills.Kind.Enemy or BotSkills.Kind.EnemyInRange when Strikes(casting, skill.Row): Attacks.Add(skill); return;
         }
         if (Strikes(casting, skill.Row)) Attacks.Add(skill);
+        else if (skill.Allies && Restores(skill.Row)) Heals.Add(skill); // a heal the client leaves to the player's hand
         else if (skill.Allies && skill.Row.Buff1 is { Length: > 0 }) Buffs.Add(skill);
     }
 
@@ -82,6 +83,10 @@ internal sealed class BotSkillBook
     /// <summary>Whether the skill strikes monsters.</summary>
     private static bool Strikes(SkillCastingService casting, SkillConfig skill) =>
         skill.DamageParam1 is { Length: > 0 } share && share[0] > 0 && casting.Relation(skill.Row, friendly: false);
+
+    /// <summary>Whether the skill gives back HP (_iDmgType 3, a recovery) rather than only a buff.</summary>
+    private static bool Restores(SkillConfig skill) => skill.DmgType == 3 && skill.Buff1 is not { Length: > 0 }
+        && (skill.DamageParam1 is { Length: > 0 } share && share[0] > 0 || skill.DamageParam2 is { Length: > 0 } flat && flat[0] > 0);
 
     /// <summary>The request that casts <paramref name="skill"/> for <paramref name="ally"/> (or the caster itself).</summary>
     internal static CastSkillReq For(GameSession bot, Entry skill, GameSession ally)

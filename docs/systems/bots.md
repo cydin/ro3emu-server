@@ -55,8 +55,9 @@ left out. `SkillCastingService.BotMayCast` checks each cast before it is sent. A
 
 It follows to another open map or line. A dungeon takes it in by the ready check; `DungeonService.Admission` does not ask a
 bot for the quests, level or season conditions its leader has to meet. When the captain leaves the room, so does the bot.
-Dead, it waits 8 s for a resurrection and then asks for the map's own revive. Healers do not spend a revive that the whole
-party shares on another bot.
+Dead, it waits 8 s for a resurrection, up to 25 s while a bot nearby can raise it, and then asks for the map's own revive.
+Healers raise real players first, then heal who is below 40% HP, then raise bots. Where the whole party shares a count of
+revives, bots get one only while one is left for every real player.
 
 When the party ends, the bot is kicked, or after two minutes without a real player online, it leaves the dungeon it is in (dead or
 alive; the way out revives it) and goes back to where it joined.

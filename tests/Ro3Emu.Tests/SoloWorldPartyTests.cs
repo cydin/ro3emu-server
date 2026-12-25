@@ -18,7 +18,7 @@ public sealed class SoloWorldPartyTests : IAsyncLifetime
     private const long Cave = 4000201, Field = 10112;
     private const long Lair = 4000301;
     private const int LairMulti = 9601, MatchEntry = 100, Potion = 1000000;
-    private const int HealGroup = 986, BlessGroup = 987, Blessed = 98701;
+    private const int HealGroup = 986, BlessGroup = 987, ReviveGroup = 988, HandHealGroup = 989, Blessed = 98701;
     private const int GridSize = 256;
     private static readonly TimeSpan Wait = TimeSpan.FromSeconds(30);
 
@@ -243,9 +243,64 @@ public sealed class SoloWorldPartyTests : IAsyncLifetime
     [Fact]
     public async Task FreeBotsFillAPlayersMatchmakingAndLeaveAfterTheRun()
     {
-        await StartAsync(o => o.SoloWorld.Bots = 6);
+        var (player, captain, online) = await MatchedRunAsync();
+        await using var _ = player;
+        await player.SendGameAsync(DungeonService.Leave, new LeaveDungeonReq());
+        await _server.UntilAsync(() => captain.InstanceId == 0, "the captain left", Wait);
+        await LoadedAsync(player, captain);
+        await _server.UntilAsync(() => online.All(b => b is { InstanceId: 0, SceneLoading: false } && b.WorldState.UnitTeamId == 0), "the bots said goodbye", Wait);
+    }
+
+    /// <summary>In a boss room the party shares its revives (three here): bots are raised while one is left for the captain.</summary>
+    [Fact]
+    public async Task AHealerRaisesBotsTooButKeepsTheCaptainsRevive()
+    {
+        var (player, captain, online) = await MatchedRunAsync(ReviveGroup, HandHealGroup);
+        await using var _ = player;
+        var party = await Read(() => online.Where(b => b.InstanceId == captain.InstanceId).ToArray());
+        foreach (var fallen in party[..2])
+        {
+            await Loop(() => _server.Service<CombatService>().PlayerDiesAsync(fallen));
+            await _server.UntilAsync(() => !fallen.Dead, "another bot raised it", Wait);
+        }
+        Assert.Equal(1, await Read(() => DungeonService.SharedRevivesLeft(captain)));
+        await Loop(() => _server.Service<CombatService>().PlayerDiesAsync(party[0]));
+        await PassAsync(TimeSpan.FromSeconds(6));
+        Assert.True(await Read(() => party[0].Dead));
+        await Loop(() => _server.Service<CombatService>().PlayerDiesAsync(captain));
+        await _server.UntilAsync(() => captain.WorldState.ReviveSource != 0, "the captain was offered the last one", Wait);
+    }
+
+    [Fact]
+    public async Task OnAnOpenMapABotWaitsForTheHealerAndIsHealedAfterwards()
+    {
+        await StartAsync(o => o.SoloWorld.Bots = 2);
         await using var player = await _server.InWorldAsync("Captain");
+        var bots = await Read(() => _server.Service<BotDirector>().Online.ToArray());
+        await Loop(() => { foreach (int group in new[] { ReviveGroup, HandHealGroup }) bots[0].Progress!.Skills[group] = 1; });
+        await InviteAsync(player, bots[0]);
+        await player.SendGameAsync(TeamService.TeamInvite, new InviteIntoTeamReq { Guid = bots[1].Role!.Id });
         var captain = _server.Session(player);
+        await _server.UntilAsync(() => bots.All(b => b.WorldState.UnitTeamId != 0 && Apart(b, captain) < 6), "both beside him", Wait);
+        await Loop(() => _server.Service<CombatService>().PlayerDiesAsync(bots[1]));
+        await _server.UntilAsync(() => bots[1].WorldState.ReviveSource == bots[0].Role!.Id, "the healer offered to raise it", Wait);
+        await _server.UntilAsync(() => !bots[1].Dead, "it got up", Wait);
+        long hurt = await Read(() =>
+        {
+            bots[1].CurrentHp = Math.Max(1, _server.Service<CharacterService>().Stats(bots[1])[AttributeId.MaxHp] / 5);
+            return bots[1].CurrentHp!.Value;
+        });
+        await _server.UntilAsync(() => bots[1].CurrentHp is null || bots[1].CurrentHp > hurt * 2, "and healed it", Wait);
+    }
+
+    /// <summary>The captain in a five-person boss room with four hired bots, all of which learned <paramref name="skills"/>.</summary>
+    private async Task<(BotClient Player, GameSession Captain, GameSession[] Bots)> MatchedRunAsync(params int[] skills)
+    {
+        await StartAsync(o => o.SoloWorld.Bots = 6);
+        var player = await _server.InWorldAsync("Captain");
+        var captain = _server.Session(player);
+        var online = await Read(() => _server.Service<BotDirector>().Online.ToArray());
+        await Loop(() => { foreach (var bot in online) foreach (int group in skills) bot.Progress!.Skills[group] = 1; });
         await Loop(() => _server.Service<DungeonMatchService>().ShortAfterSeconds = 1);
         var search = new StartMatchReq
         {
@@ -256,15 +311,10 @@ public sealed class SoloWorldPartyTests : IAsyncLifetime
         Assert.Equal(0, (await TestServer.NextAsync(player, DungeonMatchService.StartMatch, StartMatchResp.Parser)).Result);
         await player.Inbox.WaitAsync(e => e.IsGame(DungeonMatchService.ReadyNotify), Wait);
         await player.SendGameAsync(DungeonMatchService.Ready, new MatchReadyReq { MatchEntryId = MatchEntry, PlayerId = captain.Role!.Id, IsReady = true });
-        var online = await Read(() => _server.Service<BotDirector>().Online.ToArray());
         await _server.UntilAsync(() => captain.InstanceId != 0 && online.Count(b => b.InstanceId == captain.InstanceId) == 4, "four bots entered with him", Wait);
         await LoadedAsync(player, captain);
         await _server.UntilAsync(() => captain.DungeonAttempt is { Started: true }, "the run began", Wait);
-
-        await player.SendGameAsync(DungeonService.Leave, new LeaveDungeonReq());
-        await _server.UntilAsync(() => captain.InstanceId == 0, "the captain left", Wait);
-        await LoadedAsync(player, captain);
-        await _server.UntilAsync(() => online.All(b => b is { InstanceId: 0, SceneLoading: false } && b.WorldState.UnitTeamId == 0), "the bots said goodbye", Wait);
+        return (player, captain, online);
     }
 
     [Fact]
@@ -533,14 +583,14 @@ public sealed class SoloWorldPartyTests : IAsyncLifetime
             {"{{{Cave}}}":{"_iID":{{{Cave}}},"_kResSceneEditorName":"synthetic_cave","_iMapResourceID":1,"_iDungeonType":1,"_iGamePlayType":6,
               "_iRoleCntLimit":5,"_iLimitTime":600000},
              "{{{Lair}}}":{"_iID":{{{Lair}}},"_kResSceneEditorName":"synthetic_cave","_iMapResourceID":1,"_iDungeonType":2,"_iGamePlayType":10,
-              "_iRoleCntLimit":5,"_iLimitTime":600000}}
+              "_iRoleCntLimit":5,"_iLimitTime":600000,"_iReviveTrigger":2}}
             """);
         // A five-person boss and its matchmaking entry.
         Write(root, "TenGameplayConfig", $$$"""
             {"{{{LairMulti}}}":{"_iID":{{{LairMulti}}},"_iType":{{{LairMulti}}},"_iGroup":1,"_iDifficulty":1,"_kLimit":[5,5],"_kBoss":[[1,96011,901]]}}
             """);
         Write(root, "TenGameplayBossConfig", $$$"""
-            {"96011":{"_iID":96011,"_iBoss":{{{Monster}}},"_iDungeon":{{{Lair}}},"_iMatchID":{{{MatchEntry}}}}}
+            {"96011":{"_iID":96011,"_iBoss":{{{Monster}}},"_iDungeon":{{{Lair}}},"_iMatchID":{{{MatchEntry}}},"_iOriginalReviveNum":3}}
             """);
         Write(root, "MatchConfig", $$$"""{"{{{MatchEntry}}}":{"_iID":{{{MatchEntry}}},"_iMatchType":2,"_iStartQuantity":5} }""");
         // The town allows stalls, and the system stalls sell one thing a player may trade.
@@ -563,6 +613,12 @@ public sealed class SoloWorldPartyTests : IAsyncLifetime
             {"98601":{"_iID":98601,"_iSkillID":{{{HealGroup}}},"_iLevel":1,"_iMaxLevel":1,"_iMode":0,"_iBasicType":1,"_iAutoUse":1,
                "_kAutoAttackAI":"newheal","_iDmgType":3,"_iRelease":1,"_iRangeType":1,"_iTargetMax":1,"_iDistanceMax":1000,"_iActionTime":300,
                "_kDamageParam1":[10000],"_kDamageParam2":[5000]},
+             "98901":{"_iID":98901,"_iSkillID":{{{HandHealGroup}}},"_iLevel":1,"_iMaxLevel":1,"_iMode":0,"_iBasicType":1,"_iAutoUse":0,
+               "_iDmgType":3,"_iRelease":1,"_iRangeType":1,"_iTargetMax":1,"_iDistanceMax":1000,"_iActionTime":300,
+               "_kDamageParam1":[10000],"_kDamageParam2":[5000]},
+             "98801":{"_iID":98801,"_iSkillID":{{{ReviveGroup}}},"_iLevel":1,"_iMaxLevel":1,"_iMode":0,"_iBasicType":1,"_iAutoUse":1,
+               "_kAutoAttackAI":"reborn","_kScriptLogic":"Resurrection","_iDmgType":3,"_iRelease":1,"_iRangeType":1,"_iTargetMax":1,
+               "_iDistanceMax":1000,"_iActionTime":300},
              "98701":{"_iID":98701,"_iSkillID":{{{BlessGroup}}},"_iLevel":1,"_iMaxLevel":1,"_iMode":0,"_iBasicType":1,"_iAutoUse":1,
                "_kAutoAttackAI":"testblessing","_iDmgType":3,"_iRelease":1,"_iRangeType":1,"_iTargetMax":1,"_iDistanceMax":1000,"_iActionTime":300,
                "_kBuff1":[[{{{Blessed}}},10000,600000]]}}

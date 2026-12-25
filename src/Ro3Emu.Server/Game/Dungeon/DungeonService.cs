@@ -952,8 +952,8 @@ public sealed partial class DungeonService(GameData data, DungeonCatalog catalog
     /// <summary>Whether a raid boss's scripted trial runs in this player's room now.</summary>
     internal static bool TrialUnderWay(GameSession s) => Active(s)?.Raid?.Active != null;
 
-    /// <summary>Whether a revive of this player would take one of the counts the whole party shares.</summary>
-    internal static bool SharesRevives(GameSession s) => Active(s) is { } a && PartyRevives(a);
+    /// <summary>How many revives the party still has where a revive of this player takes one of a count it shares; else null.</summary>
+    internal static int? SharedRevivesLeft(GameSession s) => Active(s) is { } a && PartyRevives(a) ? PartyRevivesLeft(a) : null;
 
     /// <summary>All resurrection sources obey the active dungeon's click-revive allowance, as ReviveAsync reads it, or in
     /// a NoRevive boss room the party's count.</summary>

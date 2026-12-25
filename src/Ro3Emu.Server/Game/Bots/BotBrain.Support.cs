@@ -11,8 +11,8 @@ namespace Ro3Emu.Server.Game.Bots;
 /// </summary>
 internal sealed partial class BotBrain
 {
-    /// <summary>HP shares (permyriad): healed below <see cref="Hurt"/>; the area heals first once this many are.</summary>
-    private const int Hurt = 7500, Many = 3;
+    /// <summary>HP shares (permyriad): healed below <see cref="Hurt"/>, before a dead bot is raised below <see cref="Dying"/>; the area heals first once this many are.</summary>
+    private const int Hurt = 7500, Dying = 4000, Many = 3;
     /// <summary>A healer keeps this share of its SP for the party.</summary>
     private const int HealerReserve = 4000;
     private const int Crowd = 3;
@@ -22,27 +22,48 @@ internal sealed partial class BotBrain
     private bool Support(GameSession bot, BotMind mind, BotCompanion c, BotSkillBook book, List<GameSession> allies, bool busy, TimeSpan now)
     {
         if (busy) return Casting(bot); // a cast runs out before anything else moves the bot
-        return Raise(bot, mind, c, book, allies, now) || Heal(bot, mind, c, book, allies, now) || Bless(bot, mind, c, book, allies, now);
+        return Raise(bot, mind, c, book, allies, bots: false, now) || Heal(bot, mind, c, book, allies, Dying, now)
+            || Raise(bot, mind, c, book, allies, bots: true, now) || Heal(bot, mind, c, book, allies, Hurt, now)
+            || Bless(bot, mind, c, book, allies, now);
     }
 
-    private bool Raise(GameSession bot, BotMind mind, BotCompanion c, BotSkillBook book, List<GameSession> allies, TimeSpan now)
+    /// <summary>Raises a dead ally: the real players' turn (<paramref name="bots"/> false) comes before the other bots'.</summary>
+    private bool Raise(GameSession bot, BotMind mind, BotCompanion c, BotSkillBook book, List<GameSession> allies, bool bots, TimeSpan now)
     {
         if (book.Revives.Count == 0) return false;
         foreach (var ally in allies)
         {
-            // An offer already waits for his answer; a count the whole party shares is not spent on a bot.
-            if (!ally.Dead || ally.WorldState.ReviveSource != 0 && ally.WorldState.ReviveExpiresMs > loop.NowMs
-                || ally.IsBot && DungeonService.SharesRevives(ally)) continue;
+            // An offer already waits for his answer, or another healer is at it.
+            if (!ally.Dead || ally.IsBot != bots || BeingRaised(ally, allies) || bots && !MaySpendRevive(ally, allies)) continue;
             if (CastFor(bot, mind, c, book.Revives, ally, now)) return true;
         }
         return false;
     }
 
-    private bool Heal(GameSession bot, BotMind mind, BotCompanion c, BotSkillBook book, List<GameSession> allies, TimeSpan now)
+    private bool BeingRaised(GameSession dead, List<GameSession> allies) =>
+        dead.WorldState.ReviveSource != 0 && dead.WorldState.ReviveExpiresMs > loop.NowMs
+        || allies.Exists(a => a.WorldState.ResurrectionCastId != 0 && Casting(a) && a.SkillCast?.Request.TargetId == dead.Role?.Id);
+
+    /// <summary>Where the whole party shares a count of revives, a bot gets one only while one is left for every real player,
+    /// those under way counted.</summary>
+    private bool MaySpendRevive(GameSession dead, List<GameSession> allies) => DungeonService.SharedRevivesLeft(dead) is not { } left
+        || left - allies.Count(a => a.Dead && BeingRaised(a, allies)) > allies.Count(a => !a.IsBot);
+
+    /// <summary>Whether a bot near the dead one can raise it soon: its skill is ready, or being cast.</summary>
+    private bool HelpIsNear(GameSession dead, long[] party)
+    {
+        var present = Present(dead, party);
+        if (BeingRaised(dead, present)) return true;
+        return MaySpendRevive(dead, present) && present.Exists(a => a != dead && !a.Dead && a.IsBot
+            && Distance(a.Position.X, a.Position.Z, dead.Position.X, dead.Position.Z) <= HelpSight
+            && a.GetSlot(Mind)?.Companion?.Book is { } book && book.Revives.Exists(r => Ready(a, r, dead)));
+    }
+
+    private bool Heal(GameSession bot, BotMind mind, BotCompanion c, BotSkillBook book, List<GameSession> allies, int below, TimeSpan now)
     {
         if (book.Heals.Count == 0) return false;
         GameSession? worst = null;
-        int least = Hurt, hurt = 0;
+        int least = below, hurt = 0;
         foreach (var ally in allies)
         {
             if (ally.Dead || ally.Progress == null || ally != bot && !book.Healer) continue;
