@@ -128,7 +128,8 @@ internal sealed partial class BotBrain
     }
 
     private static string Extra(int channel, uint chatType, long role) =>
-        $"{{\"templateId\":2,\"commonData\":{{\"iChannelIndex\":{channel},\"bIsExposed\":false,\"bIsCopy\":false,\"eChatType\":{chatType},\"iRoleId\":{role},\"iUiWordTemplate\":0,\"iReplayTargetId\":0}}}}";
+        $"{{\"templateId\":2,\"commonData\":{{\"iChannelIndex\":{channel},\"bIsExposed\":false,\"bIsCopy\":false"
+        + $",\"eChatType\":{chatType},\"iRoleId\":{role},\"iUiWordTemplate\":0,\"iReplayTargetId\":0}}}}";
 
     [GeneratedRegex("\"templateId\"\\s*:\\s*2\\b")]
     private static partial Regex PlainLine();
