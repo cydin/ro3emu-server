@@ -268,8 +268,8 @@ public sealed partial class GuildChallengeService : IGameTicker
         && Data.Config.PublicParams.Of(_data).GuildChallengeSet is { } ranks && ranks.Contains(m.Official);
     private bool Available(GameSession s) => s.Progress != null && s.Activities.ActivitiesReady
         && s.SeasonState?.SeasonId == _seasons.SeasonId && s.SeasonState.PlayBookId == _seasons.PlayBook
-        && _data.Row("DailyActivityConfig", Activity) is { } row && s.Progress.Level >= GameData.Int(row, "_iiLv")
-        && _functions.IsOpen(s, GameData.Int(row, "_iFunction")) && Configs.Any();
+        && _data.Row("DailyActivityConfig", Activity) is { } row
+        && (s.IsBot || s.Progress.Level >= GameData.Int(row, "_iiLv") && _functions.IsOpen(s, GameData.Int(row, "_iFunction"))) && Configs.Any();
     private DungeonService.Attempt? Live(long guild) => _runs.GetValueOrDefault(guild) is { Settled: false, Room.Closed: false } a ? a : null;
 
     private int Unlocked(GuildState state)

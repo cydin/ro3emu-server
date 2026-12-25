@@ -87,7 +87,7 @@ public sealed partial class GuildHomeService : IGameTicker
         if (s.Role == null || s.Progress == null) return ErrorCodes.Parameter;
         if (GuildId(s) is not { } id) return ErrorCodes.NotInGuild;
         guild = id;
-        if (!_functions.IsOpen(s, GuildService.Function)) return ErrorCodes.FeatureUnavailable;
+        if (!s.IsBot && !_functions.IsOpen(s, GuildService.Function)) return ErrorCodes.FeatureUnavailable;
         if (s.SceneLoading || s.Handoff is { Completing: false } || s.WorldState.SceneRecoveryRequired
             || s.SceneTransitionGate.CurrentCount == 0) return ErrorCodes.SwitchingScenes;
         if (s.InstanceId != 0 && s.SceneEntry == Scene && RoomOf(id)?.Id == s.InstanceId)

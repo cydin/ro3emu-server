@@ -37,10 +37,11 @@ internal sealed partial class BotBrain
                 Answer(bot, 0.5, 1.5, DungeonService.Confirm, new ConfirmTeamDungeonReq { IsAgree = true });
                 break;
             case MatchReadyNotify check when id == DungeonMatchService.ReadyNotify && Asked(bot, check):
-                if (bot.GetSlot(Mind) is { Companion: null } alone) alone.Matched = true; // the party to come is a match's
+                if (services.Matches.WantsEntry(check.MatchEntryId) && bot.GetSlot(Mind) is { Companion: null } alone) alone.Matched = true; // the party to come is a match's
                 Answer(bot, 0.5, 2, DungeonMatchService.Ready,
                     new MatchReadyReq { MatchEntryId = check.MatchEntryId, PlayerId = bot.Role?.Id ?? 0, IsReady = true });
                 break;
+            case DungeonResultNotify: Remark(bot, Talk.Won, 0.35); break;
             case CancelMatchNotify or FailMatchNtf when bot.GetSlot(Mind) is { } mind:
                 mind.HiredUntil = TimeSpan.Zero;
                 mind.Matched = false;
@@ -49,7 +50,14 @@ internal sealed partial class BotBrain
                 Answer(bot, 0.5, 1.5, TeamService.TeamRallyResponse,
                     new RallyTeamMemberResponse { RallyType = rally.RallyType, IsAgree = true, InviteGuid = rally.OperGuid });
                 break;
+            case GuildConveneNtf call when id == GuildWartimeService.ConveneNotify:
+                Heed(bot, call.PlayerId, GuildWartimeService.ConfirmConvene, new ConfirmConveneReq { Token = call.Token });
+                break;
+            case DungeonCallMemberNtf muster when id == GuildChallengeService.CallMembersNotify:
+                Heed(bot, muster.UId, DungeonService.Enter, new EnterDungeonReq { SceneEntry = muster.SceneEntryID });
+                break;
             case EntityReliveReceiveInviteNotify offer:
+                Remark(bot, Talk.Thanks, 0.4);
                 Answer(bot, 0.5, 1.5, WorldCoreService.ReliveAccept,
                     new EntityReliveInviteAcceptReq { SourceEntityID = offer.SourceEntityID, IsAccept = true });
                 break;
@@ -77,6 +85,10 @@ internal sealed partial class BotBrain
         if (!Agrees.AcceptFriends || services.Sessions.ByRole(target) is not { IsBot: true, Account: { } account } bot) return;
         After(bot, 1, 3, () => services.Friends.AcceptForAsync(account, target, applicant));
     }
+
+    /// <summary>A step of a bot's growth (BotSeeder), when nobody needs it; it writes as an answer does.</summary>
+    internal void Grow(GameSession bot, Func<Task> step) => After(bot, 0, 60, () => Free(bot)
+        ? loop.OnSessionAsync(bot, _ => step()) : Task.CompletedTask);
 
     private void Answer(GameSession bot, double from, double to, uint id, IMessage request)
     {

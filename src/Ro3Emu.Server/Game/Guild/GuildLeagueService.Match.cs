@@ -235,8 +235,8 @@ public sealed partial class GuildLeagueService
     {
         target = null;
         if (s.Role == null || s.Progress == null || s.Dead || s.SceneLoading) return ErrorCodes.Parameter;
-        if (!_functions.IsOpen(s, Function)) return ErrorCodes.FeatureUnavailable;
-        if (_data.Row("DungeonConfig", sceneEntry) is { } dungeon && s.Progress.Level < GameData.Int(dungeon, "_iDLoadLv"))
+        if (!s.IsBot && !_functions.IsOpen(s, Function)) return ErrorCodes.FeatureUnavailable;
+        if (!s.IsBot && _data.Row("DungeonConfig", sceneEntry) is { } dungeon && s.Progress.Level < GameData.Int(dungeon, "_iDLoadLv"))
             return ErrorCodes.FeatureUnavailable;
         var guild = _guilds.ForRole(s.Role.Id);
         if (guild == null || !guild.Members.TryGetValue(s.Role.Id, out var member)) return ErrorCodes.NotInGuild;

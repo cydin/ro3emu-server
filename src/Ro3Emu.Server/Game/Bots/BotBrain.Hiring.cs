@@ -5,12 +5,12 @@ namespace Ro3Emu.Server.Game.Bots;
 /// <summary>
 /// Free bots come to a player who looks for people: they fill up his dungeon matchmaking once he has waited a while, and
 /// apply to his party when he recruits (he still decides whom he takes). Who comes: bots without a party, on an open map,
-/// closest to his level, a healer among them where there is one. All of it is ours (inferred).
+/// closest to his level, a healer and a tank among them where there are. All of it is ours (inferred).
 /// </summary>
 internal sealed partial class BotBrain
 {
     private static readonly TimeSpan SpokenFor = TimeSpan.FromSeconds(45);
-    /// <summary>How many of the closest in level are looked through for a healer.</summary>
+    /// <summary>How many of the closest in level are looked through for a healer and a tank.</summary>
     private const int HealerSearch = 60;
 
     /// <summary>DungeonMatchService.Short (on the world's loop): the missing members queue for the same boss.</summary>
@@ -40,10 +40,21 @@ internal sealed partial class BotBrain
         int spoken = director.Online.Count(b => b.GetSlot(Mind) is { Companion: null } m && m.HiredUntil > TickNow && m.HiredFor == seeker);
         if ((count -= spoken) <= 0) return [];
         var free = director.Online.Where(Free).OrderBy(b => Math.Abs((b.Progress?.Level ?? 1) - level)).Take(Math.Max(HealerSearch, count * 2)).ToList();
-        var hired = free.Take(count).ToList();
-        if (hired.Count > 0 && !group.Concat(hired).Any(Heals) && free.Skip(count).FirstOrDefault(Heals) is { } healer) hired[^1] = healer;
+        var hired = Compose(free, count, group);
         foreach (var bot in hired)
             if (bot.GetSlot(Mind) is { } mind) (mind.HiredUntil, mind.HiredFor) = (TickNow + SpokenFor, seeker);
+        return hired;
+    }
+
+    /// <summary>The closest in level, but a healer and somebody to hold the monsters among them where the group has none.</summary>
+    private List<GameSession> Compose(List<GameSession> free, int count, IReadOnlyList<GameSession> group)
+    {
+        var hired = new List<GameSession>();
+        if (count > 0 && !group.Any(Heals) && free.Find(Heals) is { } healer) hired.Add(healer);
+        if (count > hired.Count && !group.Any(Swordsman) && (free.Find(Crusader) ?? free.Find(Swordsman)) is { } tank) hired.Add(tank);
+        // Then those who strike; more healers or tanks only when nobody else is free.
+        List<GameSession> rest = [.. free.Except(hired).OrderBy(b => Swordsman(b) || Heals(b) ? 1 : 0)];
+        hired.AddRange(rest.Take(count - hired.Count));
         return hired;
     }
 

@@ -18,6 +18,8 @@ internal sealed class BotSkillBook
         internal bool Locks => Row.Release == BotSkills.LockRelease;
         /// <summary>How far from the caster it still reaches someone.</summary>
         internal float Reach => Math.Max(Row.DistanceMax, Locks ? 0 : Row.Range.FirstOrDefault(0)) / 100f;
+        /// <summary>One it uses rarely: what a player means by a big skill (a cooldown from 15 s).</summary>
+        internal bool Big => Row.Cd >= 15_000;
         internal bool Area => Row.RangeType == SkillRelease.Area && Row.TargetMax != 1;
     }
 
@@ -25,6 +27,8 @@ internal sealed class BotSkillBook
     internal List<Entry> Heals { get; } = [];
     internal List<Entry> Buffs { get; } = [];
     internal List<Entry> Revives { get; } = [];
+    /// <summary>Provoke and Taunt: the monster turns to the caster (MonsterService.Provoke).</summary>
+    internal List<Entry> Taunts { get; } = [];
     /// <summary>Cast on itself whenever ready, in a fight (the bare CastSkill trees).</summary>
     internal List<Entry> FightCasts { get; } = [];
 
@@ -63,6 +67,7 @@ internal sealed class BotSkillBook
     private void Sort(Entry skill, SkillCastingService casting, BotSkills auto)
     {
         if (SkillCastingService.IsResurrection(skill.Row.Row)) { Revives.Add(skill); return; }
+        if (SkillCastingService.Script(skill.Row.Row) is "Provoke" or "Taunt") { Taunts.Add(skill); return; }
         switch (auto.KindOf(skill.Id, skill.Row).Kind)
         {
             case BotSkills.Kind.Heal: Heals.Add(skill); return;

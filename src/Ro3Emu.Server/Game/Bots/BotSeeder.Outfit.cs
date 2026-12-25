@@ -165,7 +165,8 @@ public sealed partial class BotSeeder
             // Both are drawn whatever comes of them: one slot's looks do not change the choice of the next.
             bool fills = taste.Next(100) < share;
             double pick = taste.NextDouble();
-            var looks = _looks.Value.Where(l => l.Type == slot && (l.SexNeed == 0 || l.SexNeed == sex)).ToArray();
+            var looks = _looks.Value.Where(l => l.Type == slot && l.Quality <= options.Value.SoloWorld.CostumeMaxQuality
+                && (l.SexNeed == 0 || l.SexNeed == sex)).ToArray();
             if (fills && looks.Length > 0) costume[slot] = (int)looks[(int)(pick * looks.Length)].Id;
         }
         return costume;

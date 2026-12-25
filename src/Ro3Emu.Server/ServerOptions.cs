@@ -566,6 +566,27 @@ public sealed class SoloWorldOptions
     /// <summary>The share of bots (0 to 1) that wear a costume, each its own at random; 0: none. (inferred)</summary>
     public double Costumes { get; set; } = 0.5;
 
+    /// <summary>The highest quality (WardRobeConfig _iQuality) of a bot's costume pieces: rare looks stay the players'.</summary>
+    public int CostumeMaxQuality { get; set; } = 3;
+
+    /// <summary>
+    /// How fast bots grow by themselves: at 1 a level a day up to 50, every second day up to 80, then every fourth; 0: they
+    /// only grow by what they kill. Counted from the day the realm's first bot was made. (inferred)
+    /// </summary>
+    public double GrowthPerDay { get; set; } = 1;
+
+    /// <summary>How many bots of a player's guild come to its rallies, bonfire, challenge and battles (0: none). (inferred)</summary>
+    public int GuildHelpers { get; set; } = 20;
+
+    /// <summary>Bots fill a Mock Battle a player signed up for to this many fighters (0: not at all; at most 80). (inferred)</summary>
+    public int MockBattleSize { get; set; } = 30;
+
+    /// <summary>Bots answer players in the chat and say a word in their party now and then. Orders are heard either way.</summary>
+    public bool Chat { get; set; } = true;
+
+    /// <summary>The language bots speak: "ms" (Malay) or "en". They understand orders in both.</summary>
+    public string Language { get; set; } = "ms";
+
     /// <summary>How bots answer real players (Ro3Emu:SoloWorld:Companions).</summary>
     public CompanionOptions Companions { get; set; } = new();
 
@@ -576,6 +597,12 @@ public sealed class SoloWorldOptions
             throw new ArgumentOutOfRangeException(argument, Bots, "Ro3Emu:SoloWorld:Bots must be from 0 to 5000.");
         if (FieldShare is not (>= 0 and <= 1))
             throw new ArgumentOutOfRangeException(argument, FieldShare, "Ro3Emu:SoloWorld:FieldShare must be from 0 to 1.");
+        if (GrowthPerDay is not (>= 0 and <= 100))
+            throw new ArgumentOutOfRangeException(argument, GrowthPerDay, "Ro3Emu:SoloWorld:GrowthPerDay must be from 0 to 100.");
+        if (GuildHelpers is < 0 or > 200 || MockBattleSize is < 0 or > 80)
+            throw new ArgumentOutOfRangeException(argument, "Ro3Emu:SoloWorld:GuildHelpers must be from 0 to 200, MockBattleSize from 0 to 80.");
+        if (Language is not ("ms" or "en"))
+            throw new ArgumentOutOfRangeException(argument, Language, "Ro3Emu:SoloWorld:Language must be \"ms\" or \"en\".");
         if (Costumes is not (>= 0 and <= 1))
             throw new ArgumentOutOfRangeException(argument, Costumes, "Ro3Emu:SoloWorld:Costumes must be from 0 to 1.");
         if (Stalls is < 0 or > 200)

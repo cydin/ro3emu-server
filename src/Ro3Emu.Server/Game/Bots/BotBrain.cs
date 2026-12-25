@@ -24,6 +24,7 @@ internal sealed partial class BotBrain(BotDirector director, RoleSessionService 
     private static readonly TimeSpan PlanningLimit = TimeSpan.FromSeconds(5);
 
     private static readonly SessionSlot<BotMind> Mind = new(clearOnRoleReset: true);
+    internal static SessionSlot<BotMind> MindForTest => Mind;
     private int _pathsInFlight;
     /// <summary>The running loop's latest tick time: what a path or walk answer posted back measures against.</summary>
     private TimeSpan TickNow => Here.Now;
@@ -361,6 +362,11 @@ internal sealed class BotMind
     internal GameSession? HiredFor { get; set; }
     /// <summary>Its party came from matchmaking: it leaves after the run, as strangers do.</summary>
     internal bool Matched { get; set; }
+    /// <summary>The guild mate who called it, and until when it stays with him (BotBrain.Service).</summary>
+    internal GameSession? Liege { get; set; }
+    internal TimeSpan LiegeUntil { get; set; }
+    /// <summary>When it may next say something.</summary>
+    internal TimeSpan NextTalk { get; set; }
     /// <summary>When it may next open a stall.</summary>
     internal TimeSpan NextStall { get; set; }
 }

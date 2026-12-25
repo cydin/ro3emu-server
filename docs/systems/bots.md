@@ -24,7 +24,8 @@ after a moment with the client's own request, through the same handler.
 `BotSeeder.Outfit` looks a bot over at every login, bots made earlier too. With `Ro3Emu:SoloWorld:StrongGear` (default) it
 wears the best pieces for its level and job: quality 3 below level 20, 4 below 40, then 5; strengthened to 75-100% of what
 its level allows and refined to about +4 to +6 at level 50 and +8 to +10 at 99. `Ro3Emu:SoloWorld:Costumes` (default 0.5)
-is the share of bots that wear a costume, each its own. Bots do not sell their equipment in stalls.
+is the share of bots that wear a costume, each its own, of pieces up to `CostumeMaxQuality` (3): rare looks stay the players'.
+Bots do not sell their equipment in stalls.
 
 ## Joining players who look for people
 
@@ -46,8 +47,7 @@ every 0.3 s, the first of these that applies:
 1. **Evade** (`BotBrain.Evade`). A boss's cast marks its area on `BossSkillRuntime.Marked`; the bot tests itself against the
    same geometry as the hit and walks to the nearest safe spot, and does not walk back in before the hit. A healer, a ranged
    fighter or anyone below 30% HP steps back from monsters at its side. It also keeps off the grounds that hurt
-   (`MvpFieldUnit.DangerRadius`). While a raid boss runs a scripted trial the bot does not know its answer, so it stays right
-   on the captain and shares his place.
+   (`MvpFieldUnit.DangerRadius`). For a raid boss's trial see below.
 2. **Catch up.** Beyond 20 m it drops its target and runs after the captain; beyond 45 m, or without a way for 12 s, it is
    put beside him.
 3. **Support** (`BotBrain.Support`). Raise the dead, heal whoever is below 75% HP (area heals first when three are), renew
@@ -99,17 +99,66 @@ in a stall is left out, with a warning at the start. The GM command `!finditem` 
 
 A stall already open keeps its name and goods until it is sold out or its seven days are over.
 
+## Orders and talk
+
+A player writes in the party chat, in Malay or English (`BotOrders`); a short line only, so ordinary talk is not taken for an
+order. "healer tunggu" or a bot's name first gives it to that one; "semua" or "bot" to all.
+
+| Line | The bots |
+|---|---|
+| `tunggu`, `stay` / `ikut`, `follow` | stay where they stand (at most 10 minutes) / follow again |
+| `serang`, `attack` | attack the speaker's target first |
+| `jangan serang`, `passive` | do not fight; they still heal |
+| `jimat skill`, `save skill` / `guna semua skill`, `all out` | keep skills with a cooldown from 15 s / use everything |
+| `rapat`, `stack` / `sebar`, `spread` | stand on the captain / 7 m round him |
+| `jadi tank`, `be tank` / `jadi dps`, `be dps` | take that part |
+| `bebas`, `reset` | forget all of these |
+| `balik`, `leave party` | leave the party |
+| `arahan`, `commands` | one bot lists them |
+
+With `Ro3Emu:SoloWorld:Chat` bots also answer a greeting, a thank-you, a question for their level or job in the party, guild,
+whisper and, near by, the map channel, and say a word when they join, fall or win. The lines are fixed (`BotTalk`, `Language`
+"ms" or "en"). Asked whether it is a bot, a bot says yes. The client shows a line only with the parameters of its own chat
+window, so an answer takes over the speaker's.
+
+## Parts in a party
+
+`BotBrain.Duties`: a bot that can heal others is the healer. One bot of the swordsman lines is the tank, unless a real
+Crusader is there: it opens a fight in a room (the others wait up to 3 s), goes for what is after somebody else, and provokes
+it. The others hit what the captain hits, else what the tank hits. Hired bots bring a healer and a tank where the group has none.
+
+## Raid trials
+
+`BotTrials` plays a raid boss's trial by its rule (`RaidTrial.Rule`), whichever boss: it leaves lanes, circles, sweeps, beams
+and charges, spreads when marked, shares objects to stand in or collect among the bots, takes cover, brings a shield to the
+trapped, kills the right object and takes a needed colour. A Compose trial's order is the leader's: they stay on him.
+
+## Growth
+
+`GrowthPerDay` (1; 0 off): a level a day up to 50, every second day up to 80, then every fourth, with the job, skills and gear
+of the level. The age counts from the creation of the realm's first bot, so nothing new is stored; a bot far behind catches up
+three levels at a login or an hourly check. A level gained by its own fights is never taken.
+
+## Events and guilds
+
+`BotBrain.Service`. After 10 s of a player's search bots fill Survivor Battle and Dragon Coffin Island, only when enough are free
+for the whole match, and a Mock Battle up to `MockBattleSize` (30). In the room each fights for itself.
+
+Bots of a player's guild, at most `GuildHelpers` (20) of the free ones, come when he uses Guild Rally or the Guild
+Challenge's muster, to the Bonfire Party he attends, and into the Guild League or siege battle he enters. They stay at his side
+as companions and leave when he does.
+
 ## Limits
 
-- Raid trials are survived by staying with the captain, not solved: one that wants players apart, or each at a place of
-  his own, can go wrong with bots.
-- In Survivor Battle bots do not loot, shop or upgrade. An event queue is not filled up with bots, only dungeon
-  matchmaking. Guild wars, the territory world and the Adventure Group ritual are not played.
+- Compose trials and scripted dungeons with their own rules (the whale, the melody boss) are played by staying with the captain.
+- In Survivor Battle bots do not loot, shop or upgrade. In guild battles they fight, but take no objectives of their own and
+  sign up no guild. The territory world and the Adventure Group ritual are not played.
 - Party EXP is shared with bots as with any member (`Ro3Emu:PartyExpShare`).
 
 ## Settings
 
 `Ro3Emu__SoloWorld__Companions__AcceptParty`, `__AcceptGuild`, `__AcceptFriends` and
 `__JoinSearches`, all `true` by default, and
-`Ro3Emu__SoloWorld__StrongGear`, `__Costumes`, `__Stalls`, `__StallPricePercent`, `__StallNames__0` and `__StallGoods__0__Item`. They do nothing
+`Ro3Emu__SoloWorld__StrongGear`, `__Costumes`, `__CostumeMaxQuality`, `__Chat`, `__Language`, `__GrowthPerDay`, `__GuildHelpers`,
+`__MockBattleSize`, `__Stalls`, `__StallPricePercent`, `__StallNames__0` and `__StallGoods__0__Item`. They do nothing
 while `Ro3Emu__SoloWorld__Bots` is 0.

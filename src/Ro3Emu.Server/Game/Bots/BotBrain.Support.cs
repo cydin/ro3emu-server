@@ -148,10 +148,12 @@ internal sealed partial class BotBrain
         bool busy, TimeSpan now)
     {
         float stand = book.Stand(AttackRange(bot));
-        if (stand <= 0) return false;
+        if (stand <= 0 || c.Passive) return false;
+        var (postX, postZ) = c.Hold ?? (captain.Position.X, captain.Position.Z);
         var near = MonstersNear(bot, Leash + 10f);
-        near.RemoveAll(m => Distance(m.X, m.Z, captain.Position.X, captain.Position.Z) > Leash || !services.Combat.CanHitMonster(bot, m));
-        var target = Choose(bot, mind, captain, allies, near);
+        near.RemoveAll(m => Distance(m.X, m.Z, postX, postZ) > Leash || !services.Combat.CanHitMonster(bot, m));
+        if (c.Focus != 0 && !near.Exists(m => m.Uid == c.Focus)) c.Focus = 0;
+        var target = Choose(bot, mind, c, captain, allies, near, now);
         mind.Target = target;
         if (target == null) return Duel(bot, mind, c, book, captain, stand, busy, now);
         if (Distance(bot.Position.X, bot.Position.Z, target.X, target.Z) > stand + target.Template.DamageRadius + ReachMargin)
@@ -166,6 +168,7 @@ internal sealed partial class BotBrain
             mind.Locked = target.Uid;
             Send(bot, CombatService.LockEnemy, new LockEnemyReq { EnemyId = target.Uid });
         }
+        if (Taunt(bot, mind, c, book, target, allies, now)) return true;
         if (NextAttack(bot, c, book, target, near) is { } request) Cast(bot, mind, request, now);
         else if (InReach(bot, bot.Position.X, bot.Position.Z, target)) Swing(bot, mind, target, now);
         return true;
@@ -195,7 +198,7 @@ internal sealed partial class BotBrain
             int index = (c.AttackTurn + tried) % book.Attacks.Count;
             var skill = book.Attacks[index];
             var request = BotSkillBook.For(bot, skill, rival);
-            if (least > skill.Reach || !services.Casting.BotMayCast(bot, request)) continue;
+            if (c.Sparing && skill.Big || least > skill.Reach || !services.Casting.BotMayCast(bot, request)) continue;
             c.AttackTurn = index + 1;
             Cast(bot, mind, request, now);
             return true;
@@ -207,9 +210,13 @@ internal sealed partial class BotBrain
     }
 
     /// <summary>The captain's target; else what he engaged, else what attacks the party; else, in a room, what
-    /// stands near the captain. The present target is kept while it is as good as any.</summary>
-    private static MonsterUnit? Choose(GameSession bot, BotMind mind, GameSession captain, List<GameSession> allies, List<MonsterUnit> near)
+    /// stands near the captain. What it was told to attack comes before all; the tank first takes what is after another, the
+    /// others join the tank's fight. The present target is kept while it is as good as any.</summary>
+    private static MonsterUnit? Choose(GameSession bot, BotMind mind, BotCompanion c, GameSession captain, List<GameSession> allies,
+        List<MonsterUnit> near, TimeSpan now)
     {
+        var tank = c.Duty == BotDuty.Tank ? null : TankOf(allies);
+        long tanked = tank?.GetSlot(Mind)?.Target?.Uid ?? 0;
         long wanted = captain.Attack?.Target.Uid ?? 0;
         MonsterUnit? best = null;
         float least = float.MaxValue;
@@ -219,7 +226,11 @@ internal sealed partial class BotBrain
             float fromCaptain = Distance(m.X, m.Z, captain.Position.X, captain.Position.Z);
             // A caster's target has no attack loop of his: what he engaged counts like it.
             float rank = m.Uid == wanted ? 0 : m.ThreatTable.ContainsKey(captain) ? 50 : attacks ? 100 : bot.InstanceId != 0 && fromCaptain <= RoomSight ? 200 : float.MaxValue;
-            if (rank == float.MaxValue) continue;
+            if (m.Uid == c.Quarry) rank = -200;
+            else if (m.Uid == c.Focus) rank = -100;
+            else if (c.Duty == BotDuty.Tank && attacks && m.Target != bot) rank = m.Template.IsBoss ? -60 : -40;
+            else if (rank < float.MaxValue && m.Uid == tanked) rank = Math.Min(rank, 40);
+            if (rank == float.MaxValue || rank >= 200 && tank != null && TanksFirst(c, m, now)) continue;
             rank += Distance(m.X, m.Z, bot.Position.X, bot.Position.Z) - (m == mind.Target ? 10 : 0);
             if (rank < least) (best, least) = (m, rank);
         }
@@ -240,7 +251,7 @@ internal sealed partial class BotBrain
             {
                 int index = (c.AttackTurn + tried) % book.Attacks.Count;
                 var skill = book.Attacks[index];
-                if (pass == 0 && !skill.Area) continue;
+                if (pass == 0 && !skill.Area || c.Sparing && skill.Big) continue;
                 var request = BotSkills.Build(bot, self, skill.Row, target);
                 if (!skill.Locks && !BotSkills.Reaches(bot, skill.Row, target) || !services.Casting.BotMayCast(bot, request)) continue;
                 c.AttackTurn = index + 1;

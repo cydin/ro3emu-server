@@ -14,7 +14,7 @@ namespace Ro3Emu.Server.Game.Bots;
 /// </summary>
 public sealed partial class BotDirector(IOptions<ServerOptions> options, AccountStore accounts, RoleStore roles, WorldData world,
     PublicLineManager lines, SessionRegistry sessions, GameMessageHandler messages, RoleSessionService roleSessions, GameLoop loop,
-    BotServices services, SceneService scenes, ILogger<BotDirector> log) : IHostedService, IDisposable
+    BotServices services, SceneService scenes, BotSeeder seeder, ILogger<BotDirector> log) : IHostedService, IDisposable
 {
     private BotBrain? _brain;
 
@@ -58,12 +58,18 @@ public sealed partial class BotDirector(IOptions<ServerOptions> options, Account
         scenes.PlayerEntering.Subscribe(destination => WakeAsync(brain, destination.WorldScene));
         loop.Add(_brain);
         services.Friends.Applied.Add(brain.FriendApplied);
+        services.Chat.Heard = brain.Overhear;
         services.Teams.RosterChanged.Subscribe(brain.RosterChangedAsync);
         if (options.Value.SoloWorld.Companions.JoinSearches)
         {
             services.Matches.Short = brain.FillSearch;
             services.Teams.Recruited = brain.AnswerRecruitment;
+            services.Events.Short = brain.FillMatch;
+            services.MockBattle.Short = brain.FillMockBattle;
+            services.MockBattle.Wanted = options.Value.SoloWorld.MockBattleSize;
         }
+        services.Campfire.Joined.Subscribe(brain.CampfireLit);
+        scenes.Loaded.Subscribe(brain.ArrivedInBattle);
         _run = Task.Run(() => RunAsync(_stopping.Token), CancellationToken.None);
         return Task.CompletedTask;
     }
@@ -78,8 +84,8 @@ public sealed partial class BotDirector(IOptions<ServerOptions> options, Account
         var catalogue = new BotFields(world, lines, services.Data);
         var fields = (solo.Fields is { } chosen ? catalogue.Of(chosen) : catalogue.All()).ToDictionary(f => f.Scene);
         await loop.InvokeAsync(() => { _fields.UnionWith(fields.Keys); return Task.CompletedTask; });
-        var profiles = Enumerable.Range(0, solo.Bots).Select(index => BotProfiles.For(services.Data, index))
-            .Select(p => (p.Level, Line: p.Career / BotPopulation.LineDivisor)).ToArray();
+        var grown = Grown(await roster.FirstMadeAsync());
+        var profiles = grown.Select(p => (p.Level, Line: p.Career / BotPopulation.LineDivisor)).ToArray();
         var homes = new BotPopulation(world, lines).Homes(profiles, solo.Towns ?? SoloWorldOptions.DefaultTowns, [.. fields.Values],
             anyLevel: solo.Fields != null, solo.FieldShare, solo.FarmMaxLevel);
         int[] placed = [.. Enumerable.Range(0, homes.Length).Where(index => homes[index] != BotPopulation.Offline)];
@@ -89,17 +95,58 @@ public sealed partial class BotDirector(IOptions<ServerOptions> options, Account
         for (int first = 0; first < placed.Length && !stop.IsCancellationRequested; first += LoginBatch)
         {
             var batch = placed.Skip(first).Take(LoginBatch)
-                .Select(index => JoinAsync(roster, index, homes[index], fields.GetValueOrDefault(homes[index]), stop));
+                .Select(index => JoinAsync(roster, index, homes[index], grown[index], fields.GetValueOrDefault(homes[index]), stop));
             ready += (await Task.WhenAll(batch)).Count(joined => joined);
         }
         LogStarted(log, ready, placed.Length, solo.Bots - placed.Length);
+        _growth = Task.Run(() => GrowthAsync(roster, stop), CancellationToken.None);
     }
 
-    private async Task<bool> JoinAsync(BotRoster roster, int index, long home, BotFields.Field? field, CancellationToken stop)
+    // ---- growth (Ro3Emu:SoloWorld:GrowthPerDay) ----
+
+    private Task _growth = Task.CompletedTask;
+    private readonly Dictionary<GameSession, int> _indexes = [];
+    private static readonly TimeSpan GrowthCheck = TimeSpan.FromHours(1);
+
+    /// <summary>Every bot's profile at the age of this realm's bots: counted from the first one's creation, so nothing new is stored.</summary>
+    private BotProfiles.Profile[] Grown(long firstMade)
+    {
+        double days = firstMade <= 0 ? 0 : Math.Max(0, loop.Time.GetUtcNow().ToUnixTimeSeconds() - firstMade) / 86400.0 * options.Value.SoloWorld.GrowthPerDay;
+        return [.. Enumerable.Range(0, options.Value.SoloWorld.Bots).Select(index =>
+        {
+            var first = BotProfiles.For(services.Data, index);
+            int level = first.Career == 0 ? first.Level : BotProfiles.Grown(first.Level, days);
+            return level == first.Level ? first : BotProfiles.For(services.Data, index, level);
+        })];
+    }
+
+    /// <summary>A realm that runs for days without a restart: its bots grow meanwhile.</summary>
+    private async Task GrowthAsync(BotRoster roster, CancellationToken stop)
     {
         try
         {
-            if (await roster.EnsureAsync(index, home, field) is not { } member) return false;
+            while (options.Value.SoloWorld.GrowthPerDay > 0)
+            {
+                await Task.Delay(GrowthCheck, loop.Time, stop);
+                await GrowNowAsync(Grown(await roster.FirstMadeAsync()));
+            }
+        }
+        catch (OperationCanceledException) { } // the stop
+    }
+
+    /// <summary>Raises every bot that is not with somebody (one step; the brain runs it on the bot's loop).</summary>
+    internal Task GrowNowAsync(BotProfiles.Profile[] grown) => loop.InvokeAsync(() =>
+    {
+        foreach (var (bot, index) in _indexes)
+            if (index < grown.Length) _brain?.Grow(bot, () => seeder.GrowAsync(bot, index, grown[index].Level));
+        return Task.CompletedTask;
+    });
+
+    private async Task<bool> JoinAsync(BotRoster roster, int index, long home, BotProfiles.Profile profile, BotFields.Field? field, CancellationToken stop)
+    {
+        try
+        {
+            if (await roster.EnsureAsync(index, home, profile, field) is not { } member) return false;
             return await LoginAsync(member, stop);
         }
         catch (Exception e) when (e is not OperationCanceledException)
@@ -129,7 +176,7 @@ public sealed partial class BotDirector(IOptions<ServerOptions> options, Account
     private async Task<bool> EnterAsync(GameSession session, BotRoster.Member member, CancellationToken stop)
     {
         var select = new AccountLoginSelectRoleReq { Account = member.Account, AreaId = 1, Id = member.RoleId };
-        session.SetSlot(BotSeeder.Request, new BotSeeder.SeedRequest { Profile = member.Profile });
+        session.SetSlot(BotSeeder.Request, new BotSeeder.SeedRequest { Profile = member.Profile, Index = member.Index });
         // A bot logs in as a client does (GameGateServer): its messages go to the loop of its session, the other loops run on.
         await loop.InvokeSharedAsync(async () =>
         {
@@ -150,6 +197,7 @@ public sealed partial class BotDirector(IOptions<ServerOptions> options, Account
         await loop.InvokeAsync(() =>
         {
             _online.Add(session);
+            _indexes[session] = member.Index;
             _brain?.Listen(session);
             accounts.MarkBotSteady(member.RoleId); // steady first: a bot rousing on an awake map is marked awake
             using (loop.EnterSession(session)) _brain?.Joined(session); // the bot's mind is its map loop's
@@ -199,7 +247,7 @@ public sealed partial class BotDirector(IOptions<ServerOptions> options, Account
     {
         await _stopping.CancelAsync();
         if (_brain != null) loop.Remove(_brain);
-        try { await _run.WaitAsync(cancellationToken); } catch (OperationCanceledException) { }
+        try { await _run.WaitAsync(cancellationToken); await _growth.WaitAsync(cancellationToken); } catch (OperationCanceledException) { }
         GameSession[] online = await loop.InvokeAsync(() => Task.FromResult(_online.ToArray()));
         for (int first = 0; first < online.Length; first += LogoutBatch)
             await Task.WhenAll(online.Skip(first).Take(LogoutBatch).Select(LogoutAsync));
@@ -242,6 +290,7 @@ public sealed partial class BotDirector(IOptions<ServerOptions> options, Account
         {
             sessions.Unregister(session);
             _online.Remove(session);
+            _indexes.Remove(session);
             if (role is { } id) accounts.ForgetBot(id);
         }
     });

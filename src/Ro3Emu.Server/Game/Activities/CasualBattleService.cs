@@ -296,11 +296,33 @@ public sealed partial class CasualBattleService : IGameTicker, ICombatRule
         => SendMatch(groups.SelectMany(g => g.Members), DungeonMatchService.CancelNotify,
             new CancelMatchNotify { MatchEntryId = ActivityId, ManualCancel = expired });
 
+    /// <summary>Told once a second while a real player waits and fewer than <see cref="Wanted"/> are signed up: who, and how
+    /// many are missing (bots sign up: BotBrain.Service).</summary>
+    internal Action<GameSession, int>? Short { get; set; }
+    internal int Wanted { get; set; }
+    internal int QueuedForTest => _queue.Sum(g => g.Members.Length);
+    internal void QueueForTest(GameSession s) => _queue.Add(new Group([s], -1));
+
+    /// <summary>On the queue's loop: bots fill up a player's window, and leave the queue when no player is left in it.</summary>
+    private Task CheckShortageAsync()
+    {
+        var bots = _queue.Where(g => g.Members.All(m => m.IsBot)).ToArray();
+        if (bots.Length == _queue.Count)
+        {
+            EndSearch(bots, expired: true);
+            _queue.Clear();
+        }
+        else if (_queue.Find(g => g.Members.Any(m => !m.IsBot)) is { } real && Wanted - _queue.Sum(g => g.Members.Length) is > 0 and var missing)
+            Short?.Invoke(real.Members[0], missing);
+        return Task.CompletedTask;
+    }
+
     public void Tick(GameTime time)
     {
         long now = Now;
         if (now == _lastSecond) return;
         _lastSecond = now;
+        if (Short != null && _queue.Count > 0 && (OpenForTest || Window("Matching") != null)) _loop.PostLegacy(CheckShortageAsync, "casual battle shortage");
         if (_queue.Count > 0 && Window("Battling") is { } battling && _formedWindow != battling.Start)
         {
             _formedWindow = battling.Start;

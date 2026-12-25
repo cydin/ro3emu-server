@@ -12,7 +12,7 @@ internal sealed partial class BotBrain
     private const float DangerSight = 30f, AtItsSide = 3.5f, RetreatStep = 6f, Ahead = 3f;
     private const int BadlyHurt = 3000;
     private const int Bearings = 16;
-    private static readonly float[] Strides = [2f, 4f, 6f, 9f, 12f, 16f];
+    private static readonly float[] Strides = [2f, 4f, 6f, 9f, 12f, 16f, 22f];
 
     /// <summary>True while it moves out of danger: nothing else happens this turn.</summary>
     private bool Evade(GameSession bot, BotMind mind, BotCompanion c, GameSession captain, TimeSpan now)
@@ -27,7 +27,7 @@ internal sealed partial class BotBrain
         if (Threatened(marks, bot.Position.X, bot.Position.Z))
             return Escape(bot, mind, c, now, (x, z, stride) => Threatened(marks, x, z) ? null
                 : stride + 0.2f * Distance(x, z, captain.Position.X, captain.Position.Z));
-        return Retreat(bot, mind, c, captain, marks, now);
+        return !DungeonService.TrialUnderWay(bot) && Retreat(bot, mind, c, captain, marks, now);
     }
 
     /// <summary>Steps back from monsters fighting it hand to hand, never far from the captain, and not all the time: it still
@@ -69,9 +69,12 @@ internal sealed partial class BotBrain
     }
 
     /// <summary>What hurts round the bot: the areas of casts in flight and the grounds bosses left behind.</summary>
-    private sealed record Dangers(List<BossMark> Marks, List<MvpFieldUnit> Grounds)
+    private sealed record Dangers(GameSession Bot, List<BossMark> Marks, List<MvpFieldUnit> Grounds)
     {
-        internal bool None => Marks.Count == 0 && Grounds.Count == 0;
+        /// <summary>A raid boss's trial, and those it is judged on.</summary>
+        internal TrialRun? Trial { get; init; }
+        internal List<GameSession> Fighters { get; init; } = [];
+        internal bool None => Marks.Count == 0 && Grounds.Count == 0 && Trial == null;
     }
 
     private const float Skirt = 0.7f;
@@ -81,7 +84,8 @@ internal sealed partial class BotBrain
         if (dangers.None) return false;
         long now = loop.NowMs;
         return dangers.Marks.Exists(m => m.Threatens(x, z, now))
-            || dangers.Grounds.Exists(g => Distance(g.X, g.Z, x, z) <= g.DangerRadius + Skirt);
+            || dangers.Grounds.Exists(g => Distance(g.X, g.Z, x, z) <= g.DangerRadius + Skirt)
+            || dangers.Trial is { } trial && BotTrials.Hits(trial, dangers.Bot, dangers.Fighters, x, z, now);
     }
 
     /// <summary>Whether the way to (x, z) ends in a marked area or enters one with the next steps.</summary>
@@ -96,7 +100,12 @@ internal sealed partial class BotBrain
 
     private Dangers MarksNear(GameSession bot)
     {
-        var dangers = new Dangers([], []);
+        var trial = DungeonService.TrialOf(bot);
+        var dangers = new Dangers(bot, [], [])
+        {
+            Trial = trial,
+            Fighters = trial != null && bot.Role is { } role && _parties.TryGetValue(role.Id, out var party) ? Present(bot, party.Members).FindAll(p => !p.Dead) : [],
+        };
         var near = Here.Near;
         near.Clear();
         services.Aoi.TryMap(bot.WorldScene)?.CollectNear(bot.Position.X, bot.Position.Z, DangerSight, near);

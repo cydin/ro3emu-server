@@ -1187,11 +1187,42 @@ public sealed partial class TimedBattleService : IGameTicker, ICombatRule, Messa
         }
     }
 
+    /// <summary>A queue a real player waits in that is still short of a match: which, who, how many are missing.</summary>
+    internal sealed record Shortage(int Entry, GameSession Seeker, int Missing);
+    /// <summary>Told once a second of each such queue after ten seconds (bots join it: BotBrain.Service).</summary>
+    internal Action<Shortage>? Short { get; set; }
+    private const long ShortAfterSeconds = 10;
+    private readonly Dictionary<int, long> _shortSince = [];
+
+    /// <summary>Bots only fill up a player's queue: without one left they leave it.</summary>
+    private void TickShortages(long now)
+    {
+        if (Short == null) return;
+        foreach (var (entry, waiting) in _queue.ToArray())
+        {
+            if (waiting.Find(p => !p.IsBot) is not { } seeker)
+            {
+                _shortSince.Remove(entry);
+                _loop.PostRuntime(() => _loop.OnWorldRequestAsync(async () =>
+                {
+                    using var scope = await EnterQueueAsync(entry, "timed match queue of bots");
+                    if (_queue.GetValueOrDefault(entry)?.TrueForAll(p => p.IsBot) == true) await DropQueuedAsync(entry, _ => true, manual: true);
+                }));
+                continue;
+            }
+            if (!_shortSince.TryGetValue(entry, out long since)) _shortSince[entry] = since = now;
+            int missing = MatchShape(entry).Players - waiting.Count;
+            if (missing > 0 && now - since >= ShortAfterSeconds) Short(new(entry, seeker, missing));
+        }
+        foreach (int gone in _shortSince.Keys.Where(entry => !_queue.ContainsKey(entry)).ToArray()) _shortSince.Remove(gone);
+    }
+
     public void Tick(GameTime time)
     {
         long now = _time.GetUtcNow().ToUnixTimeSeconds();
         if (now == _lastSecond) return;
         _lastSecond = now;
+        TickShortages(now);
         // The queue and the ready checks are the world's (stage E1.5): their clock's work is the queue's request on the
         // world's loop, as a matchmaking command is, reserving its players from there.
         foreach (var match in _preparing.Values.Distinct().ToArray())

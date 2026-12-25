@@ -26,11 +26,23 @@ internal static class BotProfiles
     private const int NoviceCareer = 1000;
     private static readonly int[] RankLevel = [0, 1, 10, 30, 40, 50]; // the base level each rank starts at
 
-    /// <summary>Bot <paramref name="index"/>'s profile; a Novice at level 1 when the job tables are missing.</summary>
-    internal static Profile For(GameData data, int index)
+    private const int TopLevel = 99;
+
+    /// <summary>The level a bot that started at <paramref name="level"/> has after <paramref name="days"/> at this pace: a level a day
+    /// up to 50, half of one up to 80, then a quarter (inferred).</summary>
+    internal static int Grown(int level, double days)
+    {
+        while (level < TopLevel && (days -= level < 50 ? 1 : level < 80 ? 2 : 4) >= 0) level++;
+        return level;
+    }
+
+    /// <summary>Bot <paramref name="index"/>'s profile, at its first level or at a <paramref name="grown"/> one (its line and, within a
+    /// rank, its school stay); a Novice at level 1 when the job tables are missing.</summary>
+    internal static Profile For(GameData data, int index, int? grown = null)
     {
         var random = new Random(unchecked(index * 0x61C88647 ^ 0x2B992DDF));
         int level = LevelOf(random);
+        if (grown is { } now) level = now;
         int[] chain = Chain(data, LineOf(data, random));
         if (chain.Length == 0) return new(1, NoviceCareer, 1, 0);
         int rank = Math.Min(chain.Length, Enumerable.Range(1, RankLevel.Length - 1).Last(r => level >= RankLevel[r]));

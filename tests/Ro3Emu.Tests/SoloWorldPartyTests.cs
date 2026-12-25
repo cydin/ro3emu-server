@@ -12,13 +12,13 @@ namespace Ro3Emu.Tests;
 /// another map and into a dungeon, look after him, fight at his side and leave a boss's marked area. On the synthetic data
 /// with a flat, wholly walkable nav grid, a one-wave dungeon and two invented skills added.
 /// </summary>
-public sealed class SoloWorldPartyTests : IAsyncLifetime
+public sealed partial class SoloWorldPartyTests : IAsyncLifetime
 {
     private const int Monster = 16320006;
     private const long Cave = 4000201, Field = 10112;
     private const long Lair = 4000301;
     private const int LairMulti = 9601, MatchEntry = 100, Potion = 1000000;
-    private const int PlainArmour = 2990010, GoodArmour = 2990020, LaterArmour = 2990030, PlainRing = 2990040, GoodRing = 2990050, Dress = 40990001, Hat = 10990001;
+    private const int PlainArmour = 2990010, GoodArmour = 2990020, LaterArmour = 2990030, PlainRing = 2990040, GoodRing = 2990050, Dress = 40990001, Hat = 10990001, RareHat = 20990001;
     private const int HealGroup = 986, BlessGroup = 987, ReviveGroup = 988, HandHealGroup = 989, Blessed = 98701;
     private const int GridSize = 256;
     private static readonly TimeSpan Wait = TimeSpan.FromSeconds(30);
@@ -139,6 +139,7 @@ public sealed class SoloWorldPartyTests : IAsyncLifetime
         Assert.InRange(before.Strength[grid], 7, 10);
         Assert.Contains(await Read(() => bot.Profile.Wardrobe!.CurUseAppearances.Values.ToArray()), id => id is Dress or Hat);
 
+        Assert.DoesNotContain(RareHat, await Read(() => bot.Profile.Wardrobe!.AllLightUpAppearances.Keys.ToArray())); // rare looks stay the players'
         int items = await Read(() => bot.Items.Count);
         await Loop(() => seeder.OutfitAsync(bot, 0));
         Assert.Same(before, await Read(() => bot.Profile.EquipLevels));
@@ -722,7 +723,7 @@ public sealed class SoloWorldPartyTests : IAsyncLifetime
             Write(root, table, "{" + string.Join(",", from grid in Enumerable.Range(1, 8)
                                                       from level in Enumerable.Range(1, 12)
                                                       select $$"""  "{{grid * 100 + level}}":{"_iID":{{grid * 100 + level}},"_iEquipType":{{grid}},"{{field}}":{{level}},"_iLev":{{level * 6}}}""") + "}");
-        Write(root, "WardRobeConfig", $$$"""{"{{{Dress}}}":{"_iID":{{{Dress}}},"_iType":4},"{{{Hat}}}":{"_iID":{{{Hat}}},"_iType":1}}""");
+        Write(root, "WardRobeConfig", $$$"""{"{{{Dress}}}":{"_iID":{{{Dress}}},"_iType":4},"{{{Hat}}}":{"_iID":{{{Hat}}},"_iType":1},"{{{RareHat}}}":{"_iID":{{{RareHat}}},"_iType":2,"_iQuality":5}}""");
     }
 
     /// <summary>A nav grid (NavGrid) of one block, every cell walkable at height 0.</summary>

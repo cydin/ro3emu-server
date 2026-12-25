@@ -28,7 +28,7 @@ public sealed partial class BotSeeder(GameData data, CharacterService character,
     /// <summary>The profile BotDirector gives a bot before its login (only bots have one).</summary>
     internal static readonly SessionSlot<SeedRequest> Request = new(clearOnRoleReset: false);
 
-    internal sealed class SeedRequest { internal BotProfiles.Profile Profile { get; init; } }
+    internal sealed class SeedRequest { internal BotProfiles.Profile Profile { get; init; } internal int Index { get; init; } }
 
     void IRoleLifecycle.RegisterLifecycle(RoleLifecycleBuilder builder) =>
         builder.OnLogin(LoginOrder, "BotSeeder.Seed", LoginAsync);
@@ -42,19 +42,33 @@ public sealed partial class BotSeeder(GameData data, CharacterService character,
             await SeedAsync(session, request.Profile);
             TaskService.ResumeAtLogin(session);
         }
+        else if (await GrowAsync(session, request.Index, request.Profile.Level)) TaskService.ResumeAtLogin(session);
         await OutfitAsync(session, request.Profile.School);
     }
 
     private const int NoviceCareer = 1000;
+    /// <summary>A bot far behind its age (a realm older than this rule) catches up by at most this much at a time.</summary>
+    private const int MostAtOnce = 3;
+
+    /// <summary>Raises a bot toward the level its age gives it (Ro3Emu:SoloWorld:GrowthPerDay), with the job, skills and stats
+    /// of that level; never down, so what it gained by its own fights stays. False: nothing to do.</summary>
+    internal async Task<bool> GrowAsync(GameSession bot, int index, int target)
+    {
+        if (bot.Progress is not { } p || p.Level >= target) return false;
+        var next = BotProfiles.For(data, index, Math.Min(target, p.Level + MostAtOnce));
+        if (next.Level <= p.Level) return false;
+        await SeedAsync(bot, next with { JobLevel = next.Career == p.Career ? Math.Max(next.JobLevel, p.JobLevel) : next.JobLevel }, newJob: next.Career != p.Career);
+        return true;
+    }
 
     /// <summary>Whether a bot with this profile, now at <paramref name="level"/> in <paramref name="career"/>, still needs its history.</summary>
     internal static bool Needs(BotProfiles.Profile profile, int level, int career) =>
         profile.Level > 1 && (level <= 1 || career == NoviceCareer && profile.Career != NoviceCareer);
 
-    private async Task SeedAsync(GameSession bot, BotProfiles.Profile profile)
+    private async Task SeedAsync(GameSession bot, BotProfiles.Profile profile, bool newJob = true)
     {
         // The job first, so the level's job level is the new career's; a stop between the two leaves a level-1 role to redo.
-        if (profile.Career != NoviceCareer) await character.SetJobAsync(bot, profile.Career);
+        if (newJob && profile.Career != NoviceCareer) await character.SetJobAsync(bot, profile.Career);
         await character.SetLevelAsync(bot, profile.Level, profile.JobLevel);
         var preset = Preset(profile.Career, profile.School);
         if (JobProfessConfig.Get(data, profile.School) is { } school)
@@ -67,7 +81,7 @@ public sealed partial class BotSeeder(GameData data, CharacterService character,
         if (bot.Progress?.SkillBar.Values.All(v => v == 0) != false && OwnActive(bot) is { Count: > 0 } own) await skills.GmSkillBarAsync(bot, own);
         if (preset.Queue.Count > 0) await skills.GmSkillQueueAsync(bot, preset.Queue);
         if (!options.Value.SoloWorld.StrongGear) await WearGearAsync(bot, preset, strong: false);
-        foreach (var (id, mount) in preset.Companions) await careers.GmLeaseAsync(bot, id, mount, ride: mount);
+        foreach (var (id, mount) in newJob ? preset.Companions : []) await careers.GmLeaseAsync(bot, id, mount, ride: mount);
         LogSeeded(log, bot.Role?.Name ?? "", profile.Level, profile.Career, profile.JobLevel);
     }
 

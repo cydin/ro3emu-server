@@ -952,6 +952,9 @@ public sealed partial class DungeonService(GameData data, DungeonCatalog catalog
     /// <summary>Whether a raid boss's scripted trial runs in this player's room now.</summary>
     internal static bool TrialUnderWay(GameSession s) => Active(s)?.Raid?.Active != null;
 
+    /// <summary>The trial under way in the player's raid, or null (BotTrials).</summary>
+    internal static TrialRun? TrialOf(GameSession s) => Active(s)?.Raid?.Active is { Over: false } run ? run : null;
+
     /// <summary>How many revives the party still has where a revive of this player takes one of a count it shares; else null.</summary>
     internal static int? SharedRevivesLeft(GameSession s) => Active(s) is { } a && PartyRevives(a) ? PartyRevivesLeft(a) : null;
 

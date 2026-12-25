@@ -12,10 +12,10 @@ namespace Ro3Emu.Server.Game.Bots;
 /// </summary>
 internal sealed partial class BotBrain
 {
-    /// <summary>It stands this close to its captain, starts after him beyond <see cref="Loose"/>, breaks off a fight beyond
+    /// <summary>It stands this close to its captain, starts after him beyond twice that (<see cref="Apart"/> when told to spread), breaks off a fight beyond
     /// <see cref="Leash"/>. It runs after him however far he is, and is put near him only once it got nowhere for
     /// <see cref="Stuck"/>, or is still beyond <see cref="Lost"/> after <see cref="Hopeless"/>; in a room sooner.</summary>
-    private const float Near = 2.5f, Loose = 5f, Leash = 20f, Lost = 45f;
+    private const float Near = 2.5f, Apart = 7f, Leash = 20f, Lost = 45f;
     private static readonly TimeSpan Alone = TimeSpan.FromMinutes(2), Stuck = TimeSpan.FromSeconds(12), Hopeless = TimeSpan.FromSeconds(60),
         WalkOff = TimeSpan.FromSeconds(20), Patience = TimeSpan.FromSeconds(25), Again = TimeSpan.FromSeconds(5);
     private static readonly TimeSpan BookLife = TimeSpan.FromSeconds(30);
@@ -38,8 +38,9 @@ internal sealed partial class BotBrain
         return Task.CompletedTask;
     }
 
-    /// <summary>Whether the companion pass decides for the bot (a member, or one that just left and is not home yet).</summary>
-    private static bool InParty(GameSession bot, BotMind mind) => mind.Companion != null || bot.WorldState.UnitTeamId != 0;
+    /// <summary>Whether the companion pass decides for the bot (a member, one in an event's room or called by its
+    /// guild, or one that just left and is not home yet).</summary>
+    private static bool InParty(GameSession bot, BotMind mind) => mind.Companion != null || bot.WorldState.UnitTeamId != 0 || bot.InstanceId != 0 || mind.Liege != null;
 
     /// <summary>The companions' turn, at a fighting bot's pace (<see cref="FightPhases"/>).</summary>
     private void CompanionPass(ShardView shard, TimeSpan now)
@@ -53,37 +54,47 @@ internal sealed partial class BotBrain
     private void Accompany(GameSession bot, BotMind mind, TimeSpan now)
     {
         var c = mind.Companion ??= Enlist(bot, mind, now);
+        if (bot.WorldState.UnitTeamId == 0 && OnItsOwn(bot, mind, c, now)) return;
         if (bot.WorldState.UnitTeamId == 0) { Part(bot, mind, c, now); return; }
         if (bot.Role is not { } role || !_parties.TryGetValue(role.Id, out var party)) return;
         if (Captain(party) is not { } captain) { Orphaned(bot, c, party, now); return; }
         c.AloneSince = null;
+        mind.Liege = null;
         if (RunOver(bot, c, now)) return;
         if (bot.Dead && (bot.InstanceId == 0 || captain.InstanceId == bot.InstanceId || captain.SceneLoading)) { Down(bot, mind, c, party.Members, now); return; }
         if (!bot.Dead) c.DownSince = null;
         if (mind.State == BotMind.Phase.Reviving) Stand(mind);
-        if (captain.SceneLoading) { if (!WalksOff(bot, mind, c, now) && mind.State == BotMind.Phase.Walking) StopHere(bot, mind); return; }
-        if (captain.WorldScene != bot.WorldScene) { GoAfter(bot, mind, c, captain, now); return; }
+        if (captain.SceneLoading) { if (c.Hold != null || !WalksOff(bot, mind, c, now) && mind.State == BotMind.Phase.Walking) StopHere(bot, mind); return; }
+        if (captain.WorldScene != bot.WorldScene && c.Hold != null && now < c.HoldUntil && bot.InstanceId == 0) { AtItsPost(bot, mind, c, now); return; }
+        if (captain.WorldScene != bot.WorldScene) { c.Hold = null; GoAfter(bot, mind, c, captain, now); return; }
         c.Seen = (bot.WorldScene, captain.Position.X, captain.Position.Z);
         c.WalkOffUntil = null;
         if (party.Leader == role.Id) HandOver(bot, c, captain, now);
         BesideCaptain(bot, mind, c, captain, party.Members, now);
     }
 
+    private void ReadBook(GameSession bot, BotCompanion c, TimeSpan now)
+    {
+        if (c.Book != null && now < c.BookUntil) return;
+        c.Book = BotSkillBook.Of(bot, services.Data, services.Skills, services.Casting, Skills);
+        c.BookUntil = now + BookLife;
+    }
+
     /// <summary>Its turn on the captain's own map.</summary>
     private void BesideCaptain(GameSession bot, BotMind mind, BotCompanion c, GameSession captain, long[] party, TimeSpan now)
     {
-        if (c.Book == null || now >= c.BookUntil)
-        {
-            c.Book = BotSkillBook.Of(bot, services.Data, services.Skills, services.Casting, Skills);
-            c.BookUntil = now + BookLife;
-        }
+        ReadBook(bot, c, now);
         var allies = Present(bot, party);
+        Assign(bot, c, allies);
+        if (c.Hold != null && now >= c.HoldUntil) c.Hold = null;
+        c.Rooted = false;
         if (Evade(bot, mind, c, captain, now)) return;
-        if (Huddle(bot, mind, c, captain, now)) return;
-        if (CatchUp(bot, mind, c, captain, now)) return;
+        if (Tried(bot, mind, c, captain, allies, now)) return;
+        if (c.Hold != null) c.LastNear = now;
+        else if (CatchUp(bot, mind, c, captain, now)) return;
         bool busy = Casting(bot) || now < mind.CastAt;
-        if (Support(bot, mind, c, c.Book, allies, busy, now)) return;
-        if (Assist(bot, mind, c, c.Book, captain, allies, busy, now)) return;
+        if (c.Book is not { } book || Support(bot, mind, c, book, allies, busy, now)) return;
+        if (Assist(bot, mind, c, book, captain, allies, busy, now)) return;
         Keep(bot, mind, c, captain, party, now);
     }
 
@@ -99,7 +110,9 @@ internal sealed partial class BotBrain
         bool matched = mind.Matched;
         mind.Matched = false;
         // A matched party can form in the room itself, which is no place to go back to: it stays where the room lets it out.
-        return new BotCompanion(bot.InstanceId == 0 ? bot.SceneEntry : 0, new MapPoint(at.X, at.Y, at.Z, bot.Face)) { LastNear = now, Matched = matched, Since = now };
+        if (bot.InstanceId == 0) Remark(bot, Talk.Hello, 0.6);
+        return new BotCompanion(bot.InstanceId == 0 ? bot.SceneEntry : 0, new MapPoint(at.X, at.Y, at.Z, bot.Face))
+        { LastNear = now, Matched = matched, Since = now, Solo = bot.WorldState.UnitTeamId == 0 };
     }
 
     /// <summary>The party is over: out of the dungeon first, then back to where it came from, and the old life goes on.</summary>
@@ -186,6 +199,7 @@ internal sealed partial class BotBrain
         if (c.DownSince == null)
         {
             c.DownSince = now;
+            Remark(bot, Talk.Down, 0.2);
             mind.Generation++;
             mind.Target = null;
             mind.Locked = 0;
@@ -286,19 +300,42 @@ internal sealed partial class BotBrain
     }
 
     /// <summary>
-    /// While a raid boss runs one of its scripted trials the player knows what to do and the bot does not: it stays right on
-    /// him, so it shares his circle, his cover and his side. It still heals and casts from there.
+    /// A raid boss's trial: it does what the rule asks (<see cref="BotTrials"/>). Where that is the leader's to decide, or
+    /// when told to keep close, it stays right on him. True while it walks there; once there it is rooted: it heals and
+    /// fights from its place.
     /// </summary>
-    private bool Huddle(GameSession bot, BotMind mind, BotCompanion c, GameSession captain, TimeSpan now)
+    private bool Tried(GameSession bot, BotMind mind, BotCompanion c, GameSession captain, List<GameSession> allies, TimeSpan now)
     {
-        if (!DungeonService.TrialUnderWay(bot) || captain.Dead) return false;
-        c.LastNear = now;
-        if (Distance(bot.Position.X, bot.Position.Z, captain.Position.X, captain.Position.Z) > OnHim)
+        c.Quarry = 0;
+        var task = DungeonService.TrialOf(bot) is { } run ? BotTrials.Of(run, bot, allies.FindAll(a => !a.Dead)) : default;
+        if (task.What == BotTrials.Do.Free && c.Stand == Formation.Close && c.Hold == null) task = new(BotTrials.Do.WithCaptain);
+        switch (task.What)
         {
-            GoTo(bot, mind, c, captain.Position.X, captain.Position.Z, 0.5f, now);
+            case BotTrials.Do.Fight: c.Quarry = task.Uid; return false;
+            case BotTrials.Do.WithCaptain when !captain.Dead: return Root(bot, mind, c, captain.Position.X, captain.Position.Z, OnHim, now);
+            case BotTrials.Do.Stand: return Root(bot, mind, c, task.X, task.Z, task.Slack, now);
+            case BotTrials.Do.Use when !Root(bot, mind, c, task.X, task.Z, task.Slack, now):
+                if (now >= c.NextRequest && task.Unit?.Unit is SceneActorUnit actor && services.Catalog.Interactions(actor.NpcId) is { Count: > 0 } uses)
+                {
+                    c.NextRequest = now + TimeSpan.FromSeconds(1);
+                    Send(bot, SceneService.NpcInteraction, new NpcInteractionReq { NpcUid = actor.Uid, InteractionId = (int)uses[0] });
+                }
+                return true;
+            case BotTrials.Do.Use: return true;
+            default: return false;
+        }
+    }
+
+    private bool Root(GameSession bot, BotMind mind, BotCompanion c, float x, float z, float slack, TimeSpan now)
+    {
+        c.LastNear = now;
+        if (Distance(bot.Position.X, bot.Position.Z, x, z) > slack)
+        {
+            GoTo(bot, mind, c, x, z, Math.Min(0.5f, slack), now);
             return true;
         }
         if (mind.State == BotMind.Phase.Walking) StopHere(bot, mind);
+        c.Rooted = true;
         return false;
     }
     private const float OnHim = 1.2f;
@@ -307,10 +344,18 @@ internal sealed partial class BotBrain
     private void Keep(GameSession bot, BotMind mind, BotCompanion c, GameSession captain, long[] party, TimeSpan now)
     {
         mind.Target = null;
-        float d = Distance(bot.Position.X, bot.Position.Z, captain.Position.X, captain.Position.Z);
-        if (mind.State != BotMind.Phase.Walking && d <= Loose || Casting(bot)) return;
+        if (c.Hold != null) { AtItsPost(bot, mind, c, now); return; }
+        float d = Distance(bot.Position.X, bot.Position.Z, captain.Position.X, captain.Position.Z), at = c.Stand == Formation.Wide ? Apart : Near;
+        if (mind.State != BotMind.Phase.Walking && d <= at * 2 && (c.Stand != Formation.Wide || d >= at / 2) || Casting(bot)) return;
         float angle = MathF.Tau * Math.Max(0, Array.IndexOf(party, bot.Role?.Id ?? 0)) / Math.Max(1, party.Length);
-        GoTo(bot, mind, c, captain.Position.X + MathF.Sin(angle) * Near, captain.Position.Z + MathF.Cos(angle) * Near, 2f, now);
+        GoTo(bot, mind, c, captain.Position.X + MathF.Sin(angle) * at, captain.Position.Z + MathF.Cos(angle) * at, 2f, now);
+    }
+
+    /// <summary>Told to stay: it goes back to its place.</summary>
+    private void AtItsPost(GameSession bot, BotMind mind, BotCompanion c, TimeSpan now)
+    {
+        if (c.Hold is not { } post || Casting(bot)) return;
+        if (mind.State == BotMind.Phase.Walking || Distance(bot.Position.X, bot.Position.Z, post.X, post.Z) > 1.5f) GoTo(bot, mind, c, post.X, post.Z, 1f, now);
     }
 
     /// <summary>
@@ -319,6 +364,7 @@ internal sealed partial class BotBrain
     /// </summary>
     private void GoTo(GameSession bot, BotMind mind, BotCompanion c, float x, float z, float slack, TimeSpan now)
     {
+        if (c.Rooted) return; // its place matters more than the reach
         bool heading = c.Goal is { } goal && Distance(goal.X, goal.Z, x, z) <= slack;
         if (mind.State == BotMind.Phase.Walking && heading && !Dangerous(bot, x, z)) { Step(bot, mind, now); return; }
         if (mind.State == BotMind.Phase.Planning && now < mind.Until) return;

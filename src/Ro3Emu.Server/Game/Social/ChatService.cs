@@ -420,6 +420,19 @@ public sealed partial class ChatService
     /// target 103020, TaskService.MiscTargets.cs).</summary>
     public SyncHook<GameSession, int> TextSent { get; } = new("ChatService.TextSent");
 
+    /// <summary>Told of every line that was delivered (the solo world's bots listen: BotBrain.Talk).</summary>
+    internal Action<GameSession, SendTextChatMessageRequest>? Heard { get; set; }
+
+    /// <summary>A bot's line, by the same way and rules as a client's.</summary>
+    internal Task SayAsync(GameSession bot, SendTextChatMessageRequest line) => bot.Role == null ? Task.CompletedTask : SendTextAsync(bot, line);
+
+    /// <summary>A party's channel id as its members' clients spell it.</summary>
+    internal string TeamChannel(long team)
+    {
+        string prefixed = $"@TGS#_3_{team}";
+        lock (_sync) return _groups.ContainsKey(prefixed) ? prefixed : $"3_{team}";
+    }
+
     private async Task SendTextAsync(GameSession sender, SendTextChatMessageRequest req)
     {
         if (ChatRefusal(sender, req) is { } refusal)
@@ -494,6 +507,7 @@ public sealed partial class ChatService
             try { await DownAsync(to, Cmd.NotifyNewText, push); }
             catch (Exception e) when (e is IOException or System.Net.Sockets.SocketException or ObjectDisposedException) { }
         }
+        Heard?.Invoke(sender, req);
     }
 
     /// <summary>
