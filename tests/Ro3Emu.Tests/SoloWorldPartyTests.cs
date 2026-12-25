@@ -86,6 +86,52 @@ public sealed class SoloWorldPartyTests : IAsyncLifetime
         await _server.UntilAsync(() => bot.InstanceId == 0 && !bot.SceneLoading, "the bot left after him", Wait);
     }
 
+    /// <summary>Kicked in the middle of a run, alive or dead: it leaves the room and goes home, and the captain's run goes on.
+    /// The dead one asks for no revive first: a room may refuse it for good.</summary>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task ABotKickedInADungeonLeavesItAndGoesHome(bool dead)
+    {
+        var (player, captain, bot) = await InTheCaveAsync();
+        await using var _ = player;
+        if (dead) await DieForGoodAsync(bot);
+        await player.SendGameAsync(TeamService.TeamOperate, new TeamOperateReq
+        { Oper = TeamOperationType.TeamOperTypeKick, TargetGuid = bot.Role!.Id });
+        await _server.UntilAsync(() => bot is { InstanceId: 0, SceneLoading: false, Dead: false, SceneEntry: SyntheticData.Town }, "the bot went home", Wait);
+        Assert.Equal(0, await Read(() => bot.WorldState.UnitTeamId));
+        Assert.NotEqual(0, await Read(() => captain.InstanceId));
+    }
+
+    [Fact]
+    public async Task ADeadBotLeavesTheDungeonAfterItsCaptainToo()
+    {
+        var (player, captain, bot) = await InTheCaveAsync();
+        await using var _ = player;
+        await DieForGoodAsync(bot);
+        await player.SendGameAsync(DungeonService.Leave, new LeaveDungeonReq());
+        await _server.UntilAsync(() => captain.InstanceId == 0, "the captain left", Wait);
+        await LoadedAsync(player, captain);
+        await _server.UntilAsync(() => bot is { InstanceId: 0, SceneLoading: false, Dead: false }, "the bot left after him", Wait);
+    }
+
+    private async Task<(BotClient Player, GameSession Captain, GameSession Bot)> InTheCaveAsync()
+    {
+        var (player, captain, bot) = await PartyAsync();
+        await player.SendGameAsync(DungeonService.Enter, new EnterDungeonReq { SceneEntry = Cave });
+        await _server.UntilAsync(() => captain.InstanceId != 0 && bot.InstanceId == captain.InstanceId, "both entered the room", Wait);
+        await LoadedAsync(player, captain);
+        await _server.UntilAsync(() => bot.DungeonAttempt is { Started: true }, "the run began", Wait);
+        return (player, captain, bot);
+    }
+
+    /// <summary>Dead with every revive of the run used up.</summary>
+    private Task DieForGoodAsync(GameSession bot) => Loop(async () =>
+    {
+        bot.DungeonAttempt!.RevivesUsed[bot.Role!.Id] = 1000;
+        await _server.Service<CombatService>().PlayerDiesAsync(bot);
+    });
+
     [Fact]
     public async Task ABotHealsAndBlessesItsCaptain()
     {

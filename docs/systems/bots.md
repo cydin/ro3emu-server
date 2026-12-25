@@ -43,7 +43,8 @@ bot for the quests, level or season conditions its leader has to meet. When the 
 Dead, it waits 8 s for a resurrection and then asks for the map's own revive. Healers do not spend a revive that the whole
 party shares on another bot.
 
-When the party ends, or after two minutes without a real player online, the bot goes back to where it joined.
+When the party ends, the bot is kicked, or after two minutes without a real player online, it leaves the dungeon it is in (dead or
+alive; the way out revives it) and goes back to where it joined.
 
 ## Limits
 

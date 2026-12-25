@@ -54,8 +54,8 @@ internal sealed partial class BotBrain
         if (bot.Role is not { } role || !_parties.TryGetValue(role.Id, out var party)) return;
         if (Captain(party) is not { } captain) { Orphaned(bot, c, now); return; }
         c.AloneSince = null;
-        if (bot.Dead) { Down(bot, mind, c, now); return; }
-        c.DownSince = null;
+        if (bot.Dead && (bot.InstanceId == 0 || captain.InstanceId == bot.InstanceId || captain.SceneLoading)) { Down(bot, mind, c, now); return; }
+        if (!bot.Dead) c.DownSince = null;
         if (mind.State == BotMind.Phase.Reviving) Stand(mind);
         if (captain.SceneLoading) { if (mind.State == BotMind.Phase.Walking) StopHere(bot, mind); return; }
         if (captain.WorldScene != bot.WorldScene) { GoAfter(bot, mind, c, captain, now); return; }
@@ -95,9 +95,15 @@ internal sealed partial class BotBrain
     /// <summary>The party is over: out of the dungeon first, then back to where it came from, and the old life goes on.</summary>
     private void Part(GameSession bot, BotMind mind, BotCompanion c, TimeSpan now)
     {
-        if (now < c.NextRequest) return;
+        if (bot.InstanceId != 0)
+        {
+            // Dead too: a room may refuse its revive for good, and leaving brings it back to life outside.
+            if (now >= c.NextRequest || c.DownSince != null) LeaveRoom(bot, mind, c, now);
+            return;
+        }
         if (bot.Dead) { Down(bot, mind, c, now); return; }
-        if (bot.InstanceId != 0) { LeaveRoom(bot, c, now); return; }
+        c.DownSince = null;
+        if (now < c.NextRequest) return;
         Disarm(bot, mind);
         if (bot.SceneEntry != c.HomeScene)
         {
@@ -174,14 +180,16 @@ internal sealed partial class BotBrain
         mind.Target = null;
         c.LastNear = now;
         if (now < c.NextRequest) return;
-        if (bot.InstanceId != 0) { LeaveRoom(bot, c, now); return; }
+        if (bot.InstanceId != 0) { LeaveRoom(bot, mind, c, now); return; }
         if (captain.InstanceId != 0 || captain.Dead || CombatService.Airborne(captain)) return;
         var at = captain.Position;
         Travel(bot, c, captain.SceneEntry, new MapPoint(at.X, at.Y, at.Z, captain.Face), captain.LineNumber, now);
     }
 
-    private void LeaveRoom(GameSession bot, BotCompanion c, TimeSpan now)
+    private void LeaveRoom(GameSession bot, BotMind mind, BotCompanion c, TimeSpan now)
     {
+        if (mind.State == BotMind.Phase.Walking) StopHere(bot, mind);
+        c.DownSince = null;
         c.NextRequest = now + Again;
         Send(bot, DungeonService.Leave, new LeaveDungeonReq());
     }
