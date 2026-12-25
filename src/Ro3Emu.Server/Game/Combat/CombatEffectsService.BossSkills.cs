@@ -378,6 +378,7 @@ public sealed partial class CombatEffectsService
             Uid = GroundUidBase | ++_groundSerial, SceneEntry = boss.SceneEntry, InstanceId = boss.InstanceId, RuntimeMap = boss.RuntimeMap,
             NpcId = skill.GroundNpc, EntityType = 4, Boss = boss, BornMs = now, EndMs = now + skill.GroundLifeMs,
             X = at.X, Y = at.Y, Z = at.Z, Face = boss.Face,
+            DangerRadius = skill.GroundBlast > 0 && _data.Row("SkillConfig", skill.GroundBlast) is { } blast ? BossSkillRadius(blast) : 0,
         };
         rt.Grounds.Add(ground);
         await _world.AddUnitAsync(ground);

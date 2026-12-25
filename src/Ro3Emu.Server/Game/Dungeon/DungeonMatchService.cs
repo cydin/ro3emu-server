@@ -64,6 +64,28 @@ public sealed partial class DungeonMatchService : IGameTicker
         timedBattles.OtherMatchBusy = Owns;
     }
 
+    /// <summary>A search of real players still short of members: who has waited longest, what he asked for, how many are missing.</summary>
+    internal sealed record Shortage(GameSession Seeker, StartMatchReq Request, int Missing);
+    /// <summary>Told once a second of each search older than <see cref="ShortAfterSeconds"/> (bots join it: BotBrain.Hiring).</summary>
+    internal Action<Shortage>? Short { get; set; }
+    internal long ShortAfterSeconds { get; set; } = 10;
+
+    /// <summary>Bots only fill up a player's search: without one left they stop searching.</summary>
+    private void TickShortages(long now)
+    {
+        foreach (var (key, list) in _queue.ToArray())
+        {
+            if (list.Find(g => g.Members.Any(m => !m.IsBot)) is not { } real)
+            {
+                foreach (var group in list.ToArray()) _loop.PostLegacy(() => RemoveGroupAsync(group, false));
+                continue;
+            }
+            int missing = (int)(Data.Config.MatchConfig.Get(_data, key.Entry)?.StartQuantity ?? 0) - list.Sum(g => g.Members.Length);
+            if (missing <= 0 || now - real.StartSeconds < ShortAfterSeconds) continue;
+            Short?.Invoke(new(real.Members[0], new StartMatchReq { MatchEntryId = key.Entry, MatchData = real.Data.Clone() }, missing));
+        }
+    }
+
     public bool WantsEntry(int entry) => _data.Row("MatchConfig", entry) is { } row
         && GameData.Int(row, "_iMatchType") == 2;
 
@@ -406,6 +428,7 @@ public sealed partial class DungeonMatchService : IGameTicker
         long now = _time.GetUtcNow().ToUnixTimeSeconds();
         if (now == _lastSecond) return;
         _lastSecond = now;
+        TickShortages(now);
         foreach (var group in _waiting.Values.Distinct().ToArray())
             if (GroupAdmission(group) != 0) _loop.PostLegacy(() => RemoveGroupAsync(group, false));
         foreach (var match in _preparing.Values.Distinct().ToArray())

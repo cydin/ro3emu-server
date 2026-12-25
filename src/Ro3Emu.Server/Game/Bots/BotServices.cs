@@ -8,4 +8,5 @@ namespace Ro3Emu.Server.Game.Bots;
 /// party, map changes and friends), handed over as one.</summary>
 public sealed record BotServices(EmojiService Emoji, World Aoi, SkillService Skills, CombatService Combat, GameData Data,
     SkillCastingService Casting, BuffService Buffs, TeamService Teams, SceneService Scenes, SessionRegistry Sessions, Micro.FriendService Friends,
+    DungeonMatchService Matches, StallsService Stalls, MailService Mail, CharacterService Character,
     IOptions<ServerOptions> Options);

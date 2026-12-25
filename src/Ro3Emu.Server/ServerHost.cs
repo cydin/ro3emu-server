@@ -119,6 +119,8 @@ public static class ServerHost
             throw new ArgumentOutOfRangeException(nameof(configuration), options.SoloWorld.Bots, "Ro3Emu:SoloWorld:Bots must be from 0 to 5000.");
         if (options.SoloWorld.FieldShare is not (>= 0 and <= 1))
             throw new ArgumentOutOfRangeException(nameof(configuration), options.SoloWorld.FieldShare, "Ro3Emu:SoloWorld:FieldShare must be from 0 to 1.");
+        if (options.SoloWorld.Stalls is < 0 or > 200)
+            throw new ArgumentOutOfRangeException(nameof(configuration), options.SoloWorld.Stalls, "Ro3Emu:SoloWorld:Stalls must be from 0 to 200.");
         if (options.SoloWorld.FarmMaxLevel is < 0 or > 999)
             throw new ArgumentOutOfRangeException(nameof(configuration), options.SoloWorld.FarmMaxLevel, "Ro3Emu:SoloWorld:FarmMaxLevel must be from 0 to 999.");
         if (options.ChatCooldowns.Any(c => c.Value is < 0 or > 3600))

@@ -16,6 +16,8 @@ public sealed class SoloWorldPartyTests : IAsyncLifetime
 {
     private const int Monster = 16320006;
     private const long Cave = 4000201, Field = 10112;
+    private const long Lair = 4000301;
+    private const int LairMulti = 9601, MatchEntry = 100, Potion = 1000000;
     private const int HealGroup = 986, BlessGroup = 987, Blessed = 98701;
     private const int GridSize = 256;
     private static readonly TimeSpan Wait = TimeSpan.FromSeconds(30);
@@ -236,6 +238,176 @@ public sealed class SoloWorldPartyTests : IAsyncLifetime
         await _server.UntilAsync(() => _server.Service<GuildStore>().ForRole(bot.Role!.Id)?.Id == guild, "the bot joined the guild", Wait);
     }
 
+    /// <summary>One player queues alone for a five-person boss: free bots fill the match, enter with him, and leave the party
+    /// when he does.</summary>
+    [Fact]
+    public async Task FreeBotsFillAPlayersMatchmakingAndLeaveAfterTheRun()
+    {
+        await StartAsync(o => o.SoloWorld.Bots = 6);
+        await using var player = await _server.InWorldAsync("Captain");
+        var captain = _server.Session(player);
+        await Loop(() => _server.Service<DungeonMatchService>().ShortAfterSeconds = 1);
+        var search = new StartMatchReq
+        {
+            MatchEntryId = MatchEntry,
+            MatchData = new MatchData { MultiDungeon = new MultiDungeonMatchData { DungeonId = Lair, MultiDungeonId = LairMulti, MarkId = 1 } },
+        };
+        await player.SendGameAsync(DungeonMatchService.StartMatch, search);
+        Assert.Equal(0, (await TestServer.NextAsync(player, DungeonMatchService.StartMatch, StartMatchResp.Parser)).Result);
+        await player.Inbox.WaitAsync(e => e.IsGame(DungeonMatchService.ReadyNotify), Wait);
+        await player.SendGameAsync(DungeonMatchService.Ready, new MatchReadyReq { MatchEntryId = MatchEntry, PlayerId = captain.Role!.Id, IsReady = true });
+        var online = await Read(() => _server.Service<BotDirector>().Online.ToArray());
+        await _server.UntilAsync(() => captain.InstanceId != 0 && online.Count(b => b.InstanceId == captain.InstanceId) == 4, "four bots entered with him", Wait);
+        await LoadedAsync(player, captain);
+        await _server.UntilAsync(() => captain.DungeonAttempt is { Started: true }, "the run began", Wait);
+
+        await player.SendGameAsync(DungeonService.Leave, new LeaveDungeonReq());
+        await _server.UntilAsync(() => captain.InstanceId == 0, "the captain left", Wait);
+        await LoadedAsync(player, captain);
+        await _server.UntilAsync(() => online.All(b => b is { InstanceId: 0, SceneLoading: false } && b.WorldState.UnitTeamId == 0), "the bots said goodbye", Wait);
+    }
+
+    [Fact]
+    public async Task BotsStopSearchingWhenThePlayerDoes()
+    {
+        await StartAsync(o => o.SoloWorld.Bots = 2); // too few to fill the match
+        await using var player = await _server.InWorldAsync("Captain");
+        var matches = _server.Service<DungeonMatchService>();
+        await Loop(() => matches.ShortAfterSeconds = 1);
+        await player.SendGameAsync(DungeonMatchService.StartMatch, new StartMatchReq
+        {
+            MatchEntryId = MatchEntry,
+            MatchData = new MatchData { MultiDungeon = new MultiDungeonMatchData { DungeonId = Lair, MultiDungeonId = LairMulti, MarkId = 1 } },
+        });
+        var online = await Read(() => _server.Service<BotDirector>().Online.ToArray());
+        await _server.UntilAsync(() => online.All(matches.Owns), "the bots joined his search", Wait);
+        await player.SendGameAsync(DungeonMatchService.CancelMatch, new CancelMatchReq { MatchEntryId = MatchEntry });
+        await _server.UntilAsync(() => !online.Any(matches.Owns), "the bots stopped too", Wait);
+    }
+
+    [Fact]
+    public async Task BotsApplyToAPartyThatRecruits()
+    {
+        await StartAsync(o => o.SoloWorld.Bots = 6);
+        await using var player = await _server.InWorldAsync("Captain");
+        await player.SendGameAsync(TeamService.TeamCreate, new TeamCreateReq { TeamType = TeamType.Five, TargetId = 1001 });
+        await TestServer.NextAsync(player, TeamService.TeamCreate, TeamCreateResp.Parser);
+        await player.SendGameAsync(TeamService.TeamChangeInfo, new ChangeTeamInfoReq { TargetId = 1001, IsAutoAgree = true });
+        await player.SendGameAsync(TeamService.TeamRecruit, new TeamRecruitReq { Content = "LFM" });
+        long self = (long)player.Self!.Uuid;
+        await _server.UntilAsync(() => _server.Service<TeamService>().MembersOf(self).Count == 5, "four bots joined", Wait);
+    }
+
+    [Fact]
+    public async Task ABotKeepsOffTheGroundABossLeft()
+    {
+        var (player, captain, bot) = await PartyAsync();
+        await using var _ = player;
+        var boss = await SpawnAsync(captain, 12);
+        var ground = new MvpFieldUnit
+        {
+            Uid = (1L << 52) | (1L << 47) | 77, SceneEntry = captain.SceneEntry, InstanceId = 0, RuntimeMap = captain.RuntimeMap, NpcId = Monster,
+            EntityType = 4, Boss = boss, BornMs = 0, EndMs = long.MaxValue, X = bot.Position.X, Z = bot.Position.Z, DangerRadius = 4,
+        };
+        await Loop(() => _server.Service<World>().AddUnitAsync(ground));
+        await _server.UntilAsync(() => MathF.Sqrt(MathF.Pow(ground.X - bot.Position.X, 2) + MathF.Pow(ground.Z - bot.Position.Z, 2)) > 4, "the bot stepped off it", Wait);
+    }
+
+    /// <summary>A bot of a town with stalls opens one: goods of the system stalls' list, at a price the client offers. The player
+    /// buys there, and the bot's stall counts the sale.</summary>
+    [Fact]
+    public async Task ABotOpensAStallAPlayerCanBuyFrom()
+    {
+        await StartAsync(o => o.SoloWorld.Stalls = 1);
+        await using var player = await _server.InWorldAsync("Buyer");
+        var bot = await BotAsync();
+        Task<StallsService.StallRow?> StallAsync() => _server.Service<MarketStore>().ReadCurrentAsync<StallsService.StallRow>("stall", $"p:{bot.Role!.Id}");
+        await _server.UntilAsync(() => StallsService.HasStall(bot), "the bot opened its stall", TimeSpan.FromSeconds(120));
+        var stall = await _server.OnLoopAsync(StallAsync);
+        var offer = Assert.Single(stall!.Stock);
+        Assert.Equal(Potion, offer.Item.Entry);
+        Assert.InRange(offer.Price, 90, 110);
+
+        var buyer = _server.Session(player);
+        await Loop(() => _server.Service<CharacterService>().AddItemAsync(buyer, 2, 1000));
+        await Loop(() => Place(buyer, stall.X, stall.Z));
+        await player.SendGameAsync(StallsService.Buy, new PlayerStallsBuyItemReq { StallsID = stall.Owner, StallsItemID = offer.Id, Num = 1, Price = offer.Price });
+        Assert.Equal(0, (await TestServer.NextAsync(player, StallsService.Buy, PlayerStallsBuyItemResp.Parser)).Result);
+        Assert.Equal(offer.Price, (await _server.OnLoopAsync(StallAsync))!.Gains.Values.Sum());
+    }
+
+    /// <summary>
+    /// Parties under stress on threaded loops: for a while the captain invites, kicks, travels, enters and leaves the dungeon in
+    /// any order, while his bots are hurt, killed and marked by a boss. Then he disbands: every bot is alive, out of the
+    /// dungeon, without a party and back in town, and no turn of any bot failed. The seed is in the failure message.
+    /// </summary>
+    [Theory]
+    [Trait("Category", "Slow")]
+    [InlineData(1)]
+    [InlineData(2)]
+    [InlineData(3)]
+    public async Task NoBotGetsStuckWhateverHappensToItsParty(int seed)
+    {
+        var random = new Random(seed);
+        await StartAsync(o => { o.SoloWorld.Bots = 8; o.Loops.MapLoops = 2; o.Loops.Threads = true; });
+        await using var player = await _server.InWorldAsync("Captain");
+        var captain = _server.Session(player);
+        long self = captain.Role!.Id;
+        var director = _server.Service<BotDirector>();
+        var teams = _server.Service<TeamService>();
+        var bots = await Read(() => director.Online.ToArray());
+        for (int step = 0; step < 60; step++)
+        {
+            await SettledAsync(player, captain);
+            var mates = bots.Where(b => b.WorldState.UnitTeamId != 0).ToArray();
+            var mate = mates.Length > 0 ? mates[random.Next(mates.Length)] : null;
+            switch (random.Next(9))
+            {
+                case 0 or 1 or 2:
+                    if (captain.WorldState.UnitTeamId == 0)
+                        await player.SendGameAsync(TeamService.TeamCreate, new TeamCreateReq { TeamType = TeamType.Five, TargetId = 1001 });
+                    foreach (var guest in bots.Where(b => b.WorldState.UnitTeamId == 0).Take(3))
+                        await player.SendGameAsync(TeamService.TeamInvite, new InviteIntoTeamReq { Guid = guest.Role!.Id });
+                    break;
+                case 3 or 4 when captain.InstanceId == 0:
+                    await player.SendGameAsync(DungeonService.Enter, new EnterDungeonReq { SceneEntry = Cave });
+                    break;
+                case 5 when captain.InstanceId != 0:
+                    await player.SendGameAsync(DungeonService.Leave, new LeaveDungeonReq());
+                    break;
+                case 5:
+                    await Loop(() => _server.Service<SceneService>().EnterSceneAsync(captain, captain.SceneEntry == Field ? SyntheticData.Town : Field, new MapPoint(random.Next(40, 200), 0, random.Next(40, 200), 0)));
+                    break;
+                case 6 when mate != null:
+                    await player.SendGameAsync(TeamService.TeamOperate, new TeamOperateReq { Oper = TeamOperationType.TeamOperTypeKick, TargetGuid = mate.Role!.Id });
+                    break;
+                case 7 when mate is { Dead: false, SceneLoading: false }:
+                    await _server.OnLoopAsync(() => _server.Loop.OnSessionAsync(mate, () => _server.Service<CombatService>().PlayerDiesAsync(mate)));
+                    break;
+                case 8:
+                    await Loop(() => Place(captain, random.Next(40, 200), random.Next(40, 200)));
+                    break;
+            }
+            await PassAsync(TimeSpan.FromMilliseconds(random.Next(200, 2500)));
+        }
+        await SettledAsync(player, captain);
+        await player.SendGameAsync(TeamService.TeamLeave, new LeaveTeamReq());
+        await Loop(async () => { foreach (var b in bots) await teams.LeaveAsync(b); });
+        await PassAsync(TimeSpan.FromSeconds(4)); // an answer to the last invitation may still be on its way
+        await Loop(async () => { foreach (var b in bots) await teams.LeaveAsync(b); });
+        await _server.UntilAsync(() => bots.All(b => b is { InstanceId: 0, SceneLoading: false, Dead: false, SceneEntry: SyntheticData.Town } && b.WorldState.UnitTeamId == 0),
+            $"every bot home (seed {seed}): " + string.Join("; ", bots.Select(b => $"{b.SceneEntry}/{b.InstanceId} dead {b.Dead} loading {b.SceneLoading} team {b.WorldState.UnitTeamId}")),
+            TimeSpan.FromSeconds(60));
+        Assert.Equal(0, director.FailedTurns);
+    }
+
+    /// <summary>Loads whatever map the captain is being sent to, and gets him up again.</summary>
+    private async Task SettledAsync(BotClient player, GameSession captain)
+    {
+        if (captain.SceneLoading) await LoadedAsync(player, captain);
+        if (captain.Dead) await Loop(() => _server.Service<CombatService>().PublishReviveAsync(captain, null));
+    }
+
     [Fact]
     public async Task WithTheLoopSplitACompanionIsDecidedOnItsMapsLoop()
     {
@@ -340,8 +512,27 @@ public sealed class SoloWorldPartyTests : IAsyncLifetime
         Write(root, "MapResource", """{"1":{"_iID":1,"_kNavDataName":"flat_dynamicmapdata.bytes"}}""");
         Write(root, "DungeonConfig", $$$"""
             {"{{{Cave}}}":{"_iID":{{{Cave}}},"_kResSceneEditorName":"synthetic_cave","_iMapResourceID":1,"_iDungeonType":1,"_iGamePlayType":6,
+              "_iRoleCntLimit":5,"_iLimitTime":600000},
+             "{{{Lair}}}":{"_iID":{{{Lair}}},"_kResSceneEditorName":"synthetic_cave","_iMapResourceID":1,"_iDungeonType":2,"_iGamePlayType":10,
               "_iRoleCntLimit":5,"_iLimitTime":600000}}
             """);
+        // A five-person boss and its matchmaking entry.
+        Write(root, "TenGameplayConfig", $$$"""
+            {"{{{LairMulti}}}":{"_iID":{{{LairMulti}}},"_iType":{{{LairMulti}}},"_iGroup":1,"_iDifficulty":1,"_kLimit":[5,5],"_kBoss":[[1,96011,901]]}}
+            """);
+        Write(root, "TenGameplayBossConfig", $$$"""
+            {"96011":{"_iID":96011,"_iBoss":{{{Monster}}},"_iDungeon":{{{Lair}}},"_iMatchID":{{{MatchEntry}}}}}
+            """);
+        Write(root, "MatchConfig", $$$"""{"{{{MatchEntry}}}":{"_iID":{{{MatchEntry}}},"_iMatchType":2,"_iStartQuantity":5} }""");
+        // The town allows stalls, and the system stalls sell one thing a player may trade.
+        var parameters = System.Text.Json.Nodes.JsonNode.Parse(File.ReadAllText(Path.Combine(root, "config", "PublicParamConfig.json")))!;
+        parameters["StallsMapID"] = System.Text.Json.Nodes.JsonNode.Parse("[10111]");
+        parameters["StallsExpenses"] = System.Text.Json.Nodes.JsonNode.Parse("[2,50]");
+        Write(root, "PublicParamConfig", parameters.ToJsonString());
+        Write(root, "TradeConfig", $$$"""
+            {"{{{Potion}}}":{"_iID":{{{Potion}}},"_iTrade":2,"_iTradeType":0,"_iBasePrice":100,"_iMoney":2,"_iShelveLimit":10,"_iBuyLimit":10,"_kStableRange":[9,11]}}
+            """);
+        Write(root, "StallSystemItem", $$$"""{"1":{"_iID":1,"_iItemID":{{{Potion}}},"_kPrice":[2,100],"_iTakeFirst":[1,5],"_iBuyLimit":5} }""");
         File.WriteAllText(Path.Combine(root, "sceneeditor", "synthetic_cave.json"), $$$"""
             {"m_kBornPoints":[{"isDefault":true,"position":{"x":60,"y":0,"z":60},"direction":0}],
              "m_kResurrectionPointList":[{"position":{"x":60,"y":0,"z":60},"direction":0}],

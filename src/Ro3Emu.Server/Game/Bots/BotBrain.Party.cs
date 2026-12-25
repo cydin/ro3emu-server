@@ -44,7 +44,8 @@ internal sealed partial class BotBrain
     {
         foreach (var bot in shard.Sessions)
             if (bot.IsBot && bot.Role != null && !bot.SceneLoading && bot.GetSlot(Mind) is { } mind && InParty(bot, mind))
-                Accompany(bot, mind, now);
+                try { Accompany(bot, mind, now); }
+                catch (Exception e) { director.TurnFailed(bot, e); }
     }
 
     private void Accompany(GameSession bot, BotMind mind, TimeSpan now)
@@ -54,6 +55,7 @@ internal sealed partial class BotBrain
         if (bot.Role is not { } role || !_parties.TryGetValue(role.Id, out var party)) return;
         if (Captain(party) is not { } captain) { Orphaned(bot, c, now); return; }
         c.AloneSince = null;
+        if (RunOver(bot, c, now)) return;
         if (bot.Dead && (bot.InstanceId == 0 || captain.InstanceId == bot.InstanceId || captain.SceneLoading)) { Down(bot, mind, c, now); return; }
         if (!bot.Dead) c.DownSince = null;
         if (mind.State == BotMind.Phase.Reviving) Stand(mind);
@@ -73,6 +75,7 @@ internal sealed partial class BotBrain
         }
         var allies = Present(bot, party);
         if (Evade(bot, mind, c, captain, now)) return;
+        if (Huddle(bot, mind, c, captain, now)) return;
         if (CatchUp(bot, mind, c, captain, now)) return;
         bool busy = Casting(bot) || now < mind.CastAt;
         if (Support(bot, mind, c, c.Book, allies, busy, now)) return;
@@ -89,7 +92,10 @@ internal sealed partial class BotBrain
         if (mind.State != BotMind.Phase.Asleep) Disarm(bot, mind);
         Stand(mind);
         var at = bot.Position;
-        return new BotCompanion(bot.SceneEntry, bot.LineNumber, new MapPoint(at.X, at.Y, at.Z, bot.Face)) { LastNear = now };
+        bool matched = mind.Matched;
+        mind.Matched = false;
+        // A matched party can form in the room itself, which is no place to go back to: it stays where the room lets it out.
+        return new BotCompanion(bot.InstanceId == 0 ? bot.SceneEntry : 0, new MapPoint(at.X, at.Y, at.Z, bot.Face)) { LastNear = now, Matched = matched, Since = now };
     }
 
     /// <summary>The party is over: out of the dungeon first, then back to where it came from, and the old life goes on.</summary>
@@ -105,7 +111,7 @@ internal sealed partial class BotBrain
         c.DownSince = null;
         if (now < c.NextRequest) return;
         Disarm(bot, mind);
-        if (bot.SceneEntry != c.HomeScene)
+        if (c.HomeScene != 0 && bot.SceneEntry != c.HomeScene)
         {
             Travel(bot, c, c.HomeScene, c.Home, 0, now);
             return;
@@ -113,7 +119,7 @@ internal sealed partial class BotBrain
         if (mind.State == BotMind.Phase.Walking) Halt(bot);
         mind.Generation++;
         mind.Companion = null;
-        mind.Anchor = new Vec3 { X = c.Home.X, Y = c.Home.Y, Z = c.Home.Z };
+        mind.Anchor = c.HomeScene != 0 ? new Vec3 { X = c.Home.X, Y = c.Home.Y, Z = c.Home.Z } : bot.Position.Clone();
         mind.Place = mind.Previous = -1;
         mind.State = BotMind.Phase.Asleep; // its next turn wakes it if a player is here
         if (bot.Role != null) accounts.MarkBotAsleep(bot.Role.Id);
@@ -143,6 +149,20 @@ internal sealed partial class BotBrain
         if (now - c.AloneSince < Alone || now < c.NextRequest) return;
         c.NextRequest = now + Again;
         Send(bot, TeamService.TeamLeave, new LeaveTeamReq { Guid = bot.Role?.Id ?? 0 });
+    }
+
+    /// <summary>A matched party's run is over, or never began: the bot says goodbye. True while it waits to be out.</summary>
+    private bool RunOver(GameSession bot, BotCompanion c, TimeSpan now)
+    {
+        if (!c.Matched) return false;
+        if (bot.InstanceId != 0) { c.WasInside = true; return false; }
+        if (!c.WasInside && now - c.Since < Alone) return false;
+        if (now >= c.NextRequest)
+        {
+            c.NextRequest = now + Again;
+            Send(bot, TeamService.TeamLeave, new LeaveTeamReq { Guid = bot.Role?.Id ?? 0 });
+        }
+        return true;
     }
 
     /// <summary>The lead fell to a bot (the leader left): it goes to the real player.</summary>
@@ -222,6 +242,24 @@ internal sealed partial class BotBrain
         GoTo(bot, mind, c, captain.Position.X, captain.Position.Z, 4f, now);
         return true;
     }
+
+    /// <summary>
+    /// While a raid boss runs one of its scripted trials the player knows what to do and the bot does not: it stays right on
+    /// him, so it shares his circle, his cover and his side. It still heals and casts from there.
+    /// </summary>
+    private bool Huddle(GameSession bot, BotMind mind, BotCompanion c, GameSession captain, TimeSpan now)
+    {
+        if (!DungeonService.TrialUnderWay(bot) || captain.Dead) return false;
+        c.LastNear = now;
+        if (Distance(bot.Position.X, bot.Position.Z, captain.Position.X, captain.Position.Z) > OnHim)
+        {
+            GoTo(bot, mind, c, captain.Position.X, captain.Position.Z, 0.5f, now);
+            return true;
+        }
+        if (mind.State == BotMind.Phase.Walking) StopHere(bot, mind);
+        return false;
+    }
+    private const float OnHim = 1.2f;
 
     /// <summary>Nothing to do: it keeps its own place round the captain, so companions do not stand in one another.</summary>
     private void Keep(GameSession bot, BotMind mind, BotCompanion c, GameSession captain, long[] party, TimeSpan now)

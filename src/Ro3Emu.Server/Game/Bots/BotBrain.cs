@@ -154,6 +154,7 @@ internal sealed partial class BotBrain(BotDirector director, RoleSessionService 
     private void Choose(GameSession bot, BotMind mind, TimeSpan now)
     {
         if (Town(bot) is { Places.Count: > 1 } town) { TownChoose(bot, mind, town, now); return; }
+        if (OpensStall(bot, mind, now)) { Wait(mind, now, 15, 40); return; }
         // A looping emote (meditate, 50002) ends only when asked; walking stops it only mid-walk.
         if (bot.Social.Emote != null) loop.PostOwned(bot, () => services.Emoji.EndAsync(bot), "bot emote end");
         double roll = Random.Shared.NextDouble();
@@ -354,4 +355,11 @@ internal sealed class BotMind
     internal BotCompanion? Companion { get; set; }
     /// <summary>It answered a dungeon ready check and does not answer the same one again before this.</summary>
     internal TimeSpan ReadyAnswerUntil { get; set; }
+    /// <summary>It joined a stranger's search or recruitment and is spoken for until this time.</summary>
+    internal TimeSpan HiredUntil { get; set; }
+    internal GameSession? HiredFor { get; set; }
+    /// <summary>Its party came from matchmaking: it leaves after the run, as strangers do.</summary>
+    internal bool Matched { get; set; }
+    /// <summary>When it may next open a stall.</summary>
+    internal TimeSpan NextStall { get; set; }
 }

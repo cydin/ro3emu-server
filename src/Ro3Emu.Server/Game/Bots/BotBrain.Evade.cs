@@ -4,7 +4,7 @@ namespace Ro3Emu.Server.Game.Bots;
 
 /// <summary>
 /// A companion out of harm's way: it leaves the area a boss's cast marks before the hit lands (<see cref="BossMark"/>, the
-/// same geometry the hit uses), and one that fights from afar, or is badly hurt, steps back from the monsters at its side.
+/// same geometry the hit uses) and keeps off the grounds bosses leave (<see cref="MvpFieldUnit"/>); one that fights from afar, or is badly hurt, steps back from the monsters at its side.
 /// Ours (inferred).
 /// </summary>
 internal sealed partial class BotBrain
@@ -32,7 +32,7 @@ internal sealed partial class BotBrain
 
     /// <summary>Steps back from monsters fighting it hand to hand, never far from the captain, and not all the time: it still
     /// has to cast.</summary>
-    private bool Retreat(GameSession bot, BotMind mind, BotCompanion c, GameSession captain, List<BossMark> marks, TimeSpan now)
+    private bool Retreat(GameSession bot, BotMind mind, BotCompanion c, GameSession captain, Dangers marks, TimeSpan now)
     {
         if (now < c.NextRetreat || Casting(bot)) return false;
         bool far = c.Book is { } book && (book.Healer || book.Stand(AttackRange(bot)) > BotSkillBook.Afar);
@@ -68,25 +68,43 @@ internal sealed partial class BotBrain
         return true;
     }
 
-    private static bool Threatened(List<BossMark> marks, float x, float z, long nowMs) => marks.Exists(m => m.Threatens(x, z, nowMs));
-    private bool Threatened(List<BossMark> marks, float x, float z) => marks.Count > 0 && Threatened(marks, x, z, loop.NowMs);
+    /// <summary>What hurts round the bot: the areas of casts in flight and the grounds bosses left behind.</summary>
+    private sealed record Dangers(List<BossMark> Marks, List<MvpFieldUnit> Grounds)
+    {
+        internal bool None => Marks.Count == 0 && Grounds.Count == 0;
+    }
+
+    private const float Skirt = 0.7f;
+
+    private bool Threatened(Dangers dangers, float x, float z)
+    {
+        if (dangers.None) return false;
+        long now = loop.NowMs;
+        return dangers.Marks.Exists(m => m.Threatens(x, z, now))
+            || dangers.Grounds.Exists(g => Distance(g.X, g.Z, x, z) <= g.DangerRadius + Skirt);
+    }
 
     /// <summary>Whether the way to (x, z) ends in a marked area or enters one with the next steps.</summary>
     private bool Dangerous(GameSession bot, float x, float z)
     {
         var marks = MarksNear(bot);
-        if (marks.Count == 0) return false;
+        if (marks.None) return false;
         var at = bot.Position;
         float d = Distance(at.X, at.Z, x, z), t = d < Ahead ? 1 : Ahead / d;
         return Threatened(marks, x, z) || Threatened(marks, at.X + (x - at.X) * t, at.Z + (z - at.Z) * t);
     }
 
-    private List<BossMark> MarksNear(GameSession bot)
+    private Dangers MarksNear(GameSession bot)
     {
-        var marks = new List<BossMark>();
-        foreach (var m in MonstersNear(bot, DangerSight))
-            if (m.BossSkills is { Marked: { } mark } rt && mark.Serial == rt.CastSerial) marks.Add(mark);
-        return marks;
+        var dangers = new Dangers([], []);
+        var near = Here.Near;
+        near.Clear();
+        services.Aoi.TryMap(bot.WorldScene)?.CollectNear(bot.Position.X, bot.Position.Z, DangerSight, near);
+        foreach (var unit in near)
+            if (unit is MonsterUnit { BossSkills: { Marked: { } mark } rt } m && Alive(bot, m) && mark.Serial == rt.CastSerial) dangers.Marks.Add(mark);
+            else if (unit is MvpFieldUnit { Gone: false, DangerRadius: > 0 } ground) dangers.Grounds.Add(ground);
+        near.Clear();
+        return dangers;
     }
 
     /// <summary>The live monsters round the bot (a copy: the loop's scratch list is free again).</summary>

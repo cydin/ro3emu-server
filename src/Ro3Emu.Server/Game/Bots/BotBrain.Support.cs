@@ -132,7 +132,7 @@ internal sealed partial class BotBrain
         near.RemoveAll(m => Distance(m.X, m.Z, captain.Position.X, captain.Position.Z) > Leash || !services.Combat.CanHitMonster(bot, m));
         var target = Choose(bot, mind, captain, allies, near);
         mind.Target = target;
-        if (target == null) return false;
+        if (target == null) return Duel(bot, mind, c, book, captain, stand, busy, now);
         if (Distance(bot.Position.X, bot.Position.Z, target.X, target.Z) > stand + target.Template.DamageRadius + ReachMargin)
         {
             GoTo(bot, mind, c, target.X, target.Z, 1.5f, now);
@@ -147,6 +147,41 @@ internal sealed partial class BotBrain
         }
         if (NextAttack(bot, c, book, target, near) is { } request) Cast(bot, mind, request, now);
         else if (InReach(bot, bot.Position.X, bot.Position.Z, target)) Swing(bot, mind, target, now);
+        return true;
+    }
+
+    /// <summary>In an event's room without a monster to fight: the nearest player of the other side near the captain. Never on an
+    /// open map.</summary>
+    private bool Duel(GameSession bot, BotMind mind, BotCompanion c, BotSkillBook book, GameSession captain, float stand, bool busy, TimeSpan now)
+    {
+        if (bot.InstanceId == 0) return false;
+        var near = new List<GameSession>();
+        services.Aoi.CollectPlayers(bot.WorldScene, captain.Position.X, captain.Position.Z, Leash, near);
+        GameSession? rival = null;
+        float least = float.MaxValue;
+        foreach (var p in near)
+        {
+            if (p.Dead || p.SceneLoading || !services.Combat.CanPlayerHit(bot, p)) continue;
+            float d = CombatService.PlayerDistance(bot, p);
+            if (d < least) (rival, least) = (p, d);
+        }
+        if (rival?.Role is not { } role) return false;
+        if (least > stand + ReachMargin) { GoTo(bot, mind, c, rival.Position.X, rival.Position.Z, 1.5f, now); return true; }
+        if (mind.State == BotMind.Phase.Walking) StopHere(bot, mind);
+        if (busy) return true;
+        for (int tried = 0; tried < book.Attacks.Count; tried++)
+        {
+            int index = (c.AttackTurn + tried) % book.Attacks.Count;
+            var skill = book.Attacks[index];
+            var request = BotSkillBook.For(bot, skill, rival);
+            if (least > skill.Reach || !services.Casting.BotMayCast(bot, request)) continue;
+            c.AttackTurn = index + 1;
+            Cast(bot, mind, request, now);
+            return true;
+        }
+        int swing = services.Skills.CurrentAttack(bot);
+        var blow = new CastSkillReq { SkillId = swing, TargetId = role.Id, Face = Heading(bot.Position.X, bot.Position.Z, rival.Position.X, rival.Position.Z, bot.Face) };
+        if (swing > 0 && bot.SkillCast == null && least <= AttackRange(bot) + ReachMargin && services.Casting.BotMayCast(bot, blow)) Cast(bot, mind, blow, now);
         return true;
     }
 

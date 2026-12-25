@@ -16,6 +16,8 @@ internal sealed class MvpFieldUnit : WorldUnit
     public required long BornMs { get; init; }
     public required long EndMs { get; init; }
     public bool Gone { get; set; }
+    /// <summary>How far round it players are hit, each second or when it goes (m); 0: it hurts nobody.</summary>
+    internal float DangerRadius { get; init; }
 
     public override EntityBase Entity() => new()
     {
@@ -282,7 +284,7 @@ public sealed partial class MvpService
         {
             Uid = FieldUidBase | Interlocked.Increment(ref _fieldSerial), SceneEntry = boss.SceneEntry, InstanceId = boss.InstanceId, RuntimeMap = boss.RuntimeMap,
             NpcId = spec.Npc, EntityType = (int)GameData.Int(npcRow, "_iNPCType"), Boss = boss, BornMs = now, EndMs = now + spec.LifeMs,
-            X = at.X, Y = at.Y, Z = at.Z, Face = boss.Face,
+            X = at.X, Y = at.Y, Z = at.Z, Face = boss.Face, DangerRadius = spec.Radius,
         };
         st.Fields.Add(field);
         await _world.AddUnitAsync(field);

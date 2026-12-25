@@ -236,7 +236,7 @@ public sealed partial class CasualBattleService : IGameTicker, ICombatRule
     private int Admission(GameSession s)
     {
         if (s.Role == null || s.Progress == null || s.Instances.TimedBattle == null) return ErrorCodes.Parameter;
-        if (s.Progress.Level < GameData.Int(_data.Row("DailyActivityConfig", ActivityId)!.Value, "_iiLv") || !_functions.IsOpen(s, Function))
+        if (!s.IsBot && (s.Progress.Level < GameData.Int(_data.Row("DailyActivityConfig", ActivityId)!.Value, "_iiLv") || !_functions.IsOpen(s, Function)))
             return ErrorCodes.FeatureUnavailable;
         if (s.SceneLoading || s.InstanceId != 0 || s.Dead || _active.ContainsKey(s) || Queued(s)) return ErrorCodes.DungeonBusy;
         return 0;

@@ -652,6 +652,14 @@ public sealed partial class MailService(AccountStore accounts, RoleStore roles, 
         }
     }
 
+    /// <summary>The letters with something left to claim, for a bot that has no mail window (at most 50 at a time).</summary>
+    internal async Task<string[]> ClaimableAsync(long role)
+    {
+        using (await EnterMailboxAsync(role))
+            return [.. (await CaptureMailboxAsync(role, accounts.NewTransaction())).Letters
+                .Where(m => HasAssets(m) && !m.Claimed && Active(m, Now)).Take(50).Select(m => m.Id)];
+    }
+
     private async ValueTask<object?> InvokeMicroCoreAsync(MicroSession session, string method, object? args)
     {
         if (method is not ("getUserMailList" or "getMailContent" or "setMailHaveRead" or "deleteMail" or "syncGroupMail")) return null;

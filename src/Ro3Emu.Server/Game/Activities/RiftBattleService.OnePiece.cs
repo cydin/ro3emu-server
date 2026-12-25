@@ -309,8 +309,8 @@ public sealed partial class RiftBattleService
         _treasure.ContainsKey(member) || _riftVotes.GetValueOrDefault(member) is { } vote && vote != own
             ? ErrorCodes.RiftMemberInVault
         : member.SceneLoading || member.InstanceId != 0 ? ErrorCodes.DungeonBusy
-        : !member.Activities.ActivitiesReady || member.Progress == null || member.Instances.TimedBattle == null || member.Progress.Level < 44
-            || !_functions.IsOpen(member, RiftFunction) ? ErrorCodes.RiftMemberLocked
+        : !member.Activities.ActivitiesReady || member.Progress == null || member.Instances.TimedBattle == null
+            || !member.IsBot && (member.Progress.Level < 44 || !_functions.IsOpen(member, RiftFunction)) ? ErrorCodes.RiftMemberLocked
         : member.Dead || member.SceneEntry != stone.Map ? ErrorCodes.RiftMemberIneligible : 0;
 
     private static HiddenTreasureInitData RiftInit(RiftStone stone, IEnumerable<GameSession> members, long waveEnd)

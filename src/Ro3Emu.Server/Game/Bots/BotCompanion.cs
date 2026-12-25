@@ -3,11 +3,10 @@ using Ro3Emu.Server.Maps;
 namespace Ro3Emu.Server.Game.Bots;
 
 /// <summary>What a bot remembers while it is in a player's party (loop-owned, on its <see cref="BotMind"/>).</summary>
-internal sealed class BotCompanion(long homeScene, int homeLine, MapPoint home)
+internal sealed class BotCompanion(long homeScene, MapPoint home)
 {
-    /// <summary>Where it stood when it joined: it goes back there once the party is over.</summary>
+    /// <summary>Where it stood when it joined: it goes back there once the party is over (0: it joined inside a room).</summary>
     internal long HomeScene { get; } = homeScene;
-    internal int HomeLine { get; } = homeLine;
     internal MapPoint Home { get; } = home;
 
     /// <summary>Its castable skills by use, read again now and then (a level-up, a new skill).</summary>
@@ -31,6 +30,10 @@ internal sealed class BotCompanion(long homeScene, int homeLine, MapPoint home)
     internal TimeSpan NextRequest { get; set; }
     /// <summary>Since when no real player is online in the party.</summary>
     internal TimeSpan? AloneSince { get; set; }
+    /// <summary>The party came from matchmaking (BotMind.Matched), since when, and whether it was in the run.</summary>
+    internal bool Matched { get; init; }
+    internal TimeSpan Since { get; init; }
+    internal bool WasInside { get; set; }
     /// <summary>Since when it lies dead.</summary>
     internal TimeSpan? DownSince { get; set; }
 }

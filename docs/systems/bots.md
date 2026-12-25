@@ -15,8 +15,21 @@ after a moment with the client's own request, through the same handler.
 | guild invitation (32238) | 32239, accepted |
 | friend application (`FriendService.Applied`) | `accept` |
 | dungeon ready check (42033) | 30406, once per check |
+| matchmaking ready check (82636), of a dungeon or an event | 82637, once per check |
 | rally (42010), resurrection offer (31012) | 42011, 31009 |
 | map change (70010) | 30005, the map is loaded |
+
+## Joining players who look for people
+
+`BotBrain.Hiring` sends free bots (no party, on an open map), the closest in level first and a healer among them:
+
+- **Matchmaking.** When a player's search for a five-person boss is still short after 10 s, the missing bots queue for it
+  (`DungeonMatchService.Short`). They leave the party after the run. A search with only bots left in it ends.
+- **Recruitment** (42034). They apply for the free places (42014); the leader decides, unless his party admits everyone.
+
+An event that takes the leader's whole party takes his bots: Rift Crisis, Mock Battle, Survivor Battle and Dragon Coffin
+Island. As in a dungeon, a bot's own level and unlocks are not asked for. In such a room bots also fight the other side's
+players.
 
 ## In a party
 
@@ -25,7 +38,9 @@ every 0.3 s, the first of these that applies:
 
 1. **Evade** (`BotBrain.Evade`). A boss's cast marks its area on `BossSkillRuntime.Marked`; the bot tests itself against the
    same geometry as the hit and walks to the nearest safe spot, and does not walk back in before the hit. A healer, a ranged
-   fighter or anyone below 30% HP steps back from monsters at its side.
+   fighter or anyone below 30% HP steps back from monsters at its side. It also keeps off the grounds that hurt
+   (`MvpFieldUnit.DangerRadius`). While a raid boss runs a scripted trial the bot does not know its answer, so it stays right
+   on the captain and shares his place.
 2. **Catch up.** Beyond 20 m it drops its target and runs after the captain; beyond 45 m, or without a way for 12 s, it is
    put beside him.
 3. **Support** (`BotBrain.Support`). Raise the dead, heal whoever is below 75% HP (area heals first when three are), renew
@@ -46,14 +61,24 @@ party shares on another bot.
 When the party ends, the bot is kicked, or after two minutes without a real player online, it leaves the dungeon it is in (dead or
 alive; the way out revives it) and goes back to where it joined.
 
+## Stalls
+
+`Ro3Emu:SoloWorld:Stalls` bots (default 8, 0 turns it off) keep a stall in the towns that allow one (`StallsMapID`:
+Prontera). Opening, fee, tax, sale and mail are the ordinary stall's ([trade and stalls](trade-stalls.md)). A bot sells what
+it carries; up to six kinds are filled up from the list of the game's own system stalls (`StallSystemItem`), at a price the
+client's window offers. Those goods and a missing fee are created for it, and what players pay goes to the bot: this
+changes the realm's economy.
+
 ## Limits
 
-- Only areas from the boss special-skill scheduler are evaded, not ground objects, MVP field scripts or the mechanics of the
-  raid trials.
-- Activities with an entry of their own (matchmaking, Survivor Battle, guild events) are not joined.
+- Raid trials are survived by staying with the captain, not solved: one that wants players apart, or each at a place of
+  his own, can go wrong with bots.
+- In Survivor Battle bots do not loot, shop or upgrade. An event queue is not filled up with bots, only dungeon
+  matchmaking. Guild wars, the territory world and the Adventure Group ritual are not played.
 - Party EXP is shared with bots as with any member (`Ro3Emu:PartyExpShare`).
 
 ## Settings
 
-`Ro3Emu__SoloWorld__Companions__AcceptParty`, `__AcceptGuild` and `__AcceptFriends`, all `true` by default. They do nothing
+`Ro3Emu__SoloWorld__Companions__AcceptParty`, `__AcceptGuild`, `__AcceptFriends` and
+`__JoinSearches`, all `true` by default, and `Ro3Emu__SoloWorld__Stalls`. They do nothing
 while `Ro3Emu__SoloWorld__Bots` is 0.

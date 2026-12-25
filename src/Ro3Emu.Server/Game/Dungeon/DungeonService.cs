@@ -949,6 +949,9 @@ public sealed partial class DungeonService(GameData data, DungeonCatalog catalog
         ? Math.Max(0, (int)new TenGameplayBossConfig(boss).OriginalReviveNum) + BlessingRevives(a) - a.RevivesUsed.Values.Sum() : 0;
     private const int NoRevive = 2; // Lua_GameDefine enum_ReviveTriggerType.NoRevive
 
+    /// <summary>Whether a raid boss's scripted trial runs in this player's room now.</summary>
+    internal static bool TrialUnderWay(GameSession s) => Active(s)?.Raid?.Active != null;
+
     /// <summary>Whether a revive of this player would take one of the counts the whole party shares.</summary>
     internal static bool SharesRevives(GameSession s) => Active(s) is { } a && PartyRevives(a);
 

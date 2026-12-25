@@ -92,6 +92,7 @@ internal sealed partial class BotBrain
             Wait(mind, now, 60, 300);
             return;
         }
+        if (place.Kind == BotTown.Kind.Street && OpensStall(bot, mind, now)) { Wait(mind, now, 15, 40); return; }
         // A short emote now and then at a busy place (inferred).
         if (persona == Habit.Wanderer && place.Kind == BotTown.Kind.Hub && Random.Shared.NextDouble() < 0.1)
             Emote(bot, NoviceEmotes[Random.Shared.Next(NoviceEmotes.Length)]);

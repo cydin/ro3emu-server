@@ -537,6 +537,13 @@ public sealed class SoloWorldOptions
     /// monsters hit far harder, AttriMonsterConfig). A higher hunter stays offline.</summary>
     public int FarmMaxLevel { get; set; } = 35;
 
+    /// <summary>
+    /// How many bots keep a stall where the client allows one (PublicParamConfig StallsMapID, Prontera); 0: none. They sell
+    /// what they carry, filled up with goods the game's own system stalls sell (StallSystemItem), so the realm gains those
+    /// items and players spend real money: 0 for an economy of players only. (inferred, not the original's.)
+    /// </summary>
+    public int Stalls { get; set; } = 8;
+
     /// <summary>How bots answer real players (Ro3Emu:SoloWorld:Companions).</summary>
     public CompanionOptions Companions { get; set; } = new();
 }
@@ -554,6 +561,8 @@ public sealed class CompanionOptions
     public bool AcceptGuild { get; set; } = true;
     /// <summary>Friend applications.</summary>
     public bool AcceptFriends { get; set; } = true;
+    /// <summary>Bots that are free fill up a player's dungeon matchmaking after a while and apply to a party that recruits.</summary>
+    public bool JoinSearches { get; set; } = true;
 }
 
 /// <summary>

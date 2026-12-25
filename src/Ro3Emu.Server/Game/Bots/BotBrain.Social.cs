@@ -36,6 +36,15 @@ internal sealed partial class BotBrain
             case TeamEnterReadyQueueNotify { Cancel: false } check when Asked(bot, check):
                 Answer(bot, 0.5, 1.5, DungeonService.Confirm, new ConfirmTeamDungeonReq { IsAgree = true });
                 break;
+            case MatchReadyNotify check when id == DungeonMatchService.ReadyNotify && Asked(bot, check):
+                if (bot.GetSlot(Mind) is { Companion: null } alone) alone.Matched = true; // the party to come is a match's
+                Answer(bot, 0.5, 2, DungeonMatchService.Ready,
+                    new MatchReadyReq { MatchEntryId = check.MatchEntryId, PlayerId = bot.Role?.Id ?? 0, IsReady = true });
+                break;
+            case CancelMatchNotify or FailMatchNtf when bot.GetSlot(Mind) is { } mind:
+                mind.HiredUntil = TimeSpan.Zero;
+                mind.Matched = false;
+                break;
             case RallyTeamNotify rally when Agrees.AcceptParty:
                 Answer(bot, 0.5, 1.5, TeamService.TeamRallyResponse,
                     new RallyTeamMemberResponse { RallyType = rally.RallyType, IsAgree = true, InviteGuid = rally.OperGuid });
@@ -48,10 +57,16 @@ internal sealed partial class BotBrain
     }
 
     /// <summary>Whether the ready check still waits for this bot. Every member's answer sends the list again, so it answers once.</summary>
-    private bool Asked(GameSession bot, TeamEnterReadyQueueNotify check)
+    private bool Asked(GameSession bot, TeamEnterReadyQueueNotify check) => bot.Role is { } role
+        && check.ReadyQueue.TryGetValue(role.Id, out bool ready) && !ready && AnswersNow(bot);
+
+    /// <summary>The same for a matchmaking ready check (82636), of a dungeon or of an event the party queued for.</summary>
+    private bool Asked(GameSession bot, MatchReadyNotify check) => bot.Role is { } role
+        && check.ReadyInfos.Any(i => i.PlayerId == role.Id && i.Status == MatchReadyStatus.None) && AnswersNow(bot);
+
+    private bool AnswersNow(GameSession bot)
     {
-        if (!Agrees.AcceptParty || bot.Role is not { } role || bot.GetSlot(Mind) is not { } mind) return false;
-        if (!check.ReadyQueue.TryGetValue(role.Id, out bool ready) || ready || TickNow < mind.ReadyAnswerUntil) return false;
+        if (!Agrees.AcceptParty || bot.GetSlot(Mind) is not { } mind || TickNow < mind.ReadyAnswerUntil) return false;
         mind.ReadyAnswerUntil = TickNow + TimeSpan.FromSeconds(2);
         return true;
     }

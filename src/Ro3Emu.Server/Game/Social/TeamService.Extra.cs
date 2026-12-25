@@ -244,6 +244,9 @@ public sealed partial class TeamService
             await leader.SendGameAsync(TeamRallyResponseNotify, new RallyTeamMemberResponse { RallyType = req.RallyType, IsAgree = req.IsAgree, OperGuid = self, InviteGuid = team.Leader });
     }
 
+    /// <summary>A leader looks for members: (leader, party, free places). Bots apply (BotBrain.Hiring).</summary>
+    internal Action<GameSession, long, int>? Recruited { get; set; }
+
     /// <summary>42034: leader posts a special recruitment link to joined IM recruit channels (LC_DAL_Team:2874-2904).</summary>
     public async Task RecruitAsync(GameSession s, TeamRecruitReq req)
     {
@@ -252,8 +255,9 @@ public sealed partial class TeamService
         {
             publication = await RecruitCoreAsync(s, req);
         });
-        if (publication is { } value)
-            await _chat.PublishTeamRecruitmentAsync(s, req.Content, value.Id, value.Count, value.Capacity, value.Jobs);
+        if (publication is not { } value) return;
+        await _chat.PublishTeamRecruitmentAsync(s, req.Content, value.Id, value.Count, value.Capacity, value.Jobs);
+        Recruited?.Invoke(s, value.Id, value.Capacity - value.Count);
     }
 
     private async Task<(long Id, int Count, int Capacity, int[] Jobs)?> RecruitCoreAsync(GameSession s, TeamRecruitReq req)

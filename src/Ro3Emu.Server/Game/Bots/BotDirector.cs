@@ -59,6 +59,11 @@ public sealed partial class BotDirector(IOptions<ServerOptions> options, Account
         loop.Add(_brain);
         services.Friends.Applied.Add(brain.FriendApplied);
         services.Teams.RosterChanged.Subscribe(brain.RosterChangedAsync);
+        if (options.Value.SoloWorld.Companions.JoinSearches)
+        {
+            services.Matches.Short = brain.FillSearch;
+            services.Teams.Recruited = brain.AnswerRecruitment;
+        }
         _run = Task.Run(() => RunAsync(_stopping.Token), CancellationToken.None);
         return Task.CompletedTask;
     }
@@ -209,6 +214,19 @@ public sealed partial class BotDirector(IOptions<ServerOptions> options, Account
         catch (Exception e) when (e is not OperationCanceledException) { LogWakeFailed(log, worldScene, e); }
     }
 
+    /// <summary>One bot's failed turn is its own: the others of the map go on.</summary>
+    internal void TurnFailed(GameSession bot, Exception e)
+    {
+        Interlocked.Increment(ref _failedTurns);
+        LogTurnFailed(log, bot.Role?.Name ?? "", e);
+    }
+
+    /// <summary>Turns that ended in an error since the start; 0 is right (tests).</summary>
+    internal int FailedTurns => Volatile.Read(ref _failedTurns);
+    private int _failedTurns;
+
+    [LoggerMessage(Level = LogLevel.Warning, Message = "Solo world: the turn of bot {Name} failed")]
+    private static partial void LogTurnFailed(ILogger logger, string name, Exception error);
     [LoggerMessage(Level = LogLevel.Warning, Message = "Solo world: waking the bots of scene {Scene} failed")]
     private static partial void LogWakeFailed(ILogger logger, long scene, Exception error);
 

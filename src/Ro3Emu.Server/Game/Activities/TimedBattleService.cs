@@ -520,8 +520,8 @@ public sealed partial class TimedBattleService : IGameTicker, ICombatRule, Messa
         if (entry is not (ChickenEntry or DragonEntry) || _data.Row("MatchConfig", entry) == null
             || MatchShape(entry).Players == 0) return ErrorCodes.Parameter;
         int todo = entry == ChickenEntry ? 114 : 126;
-        if (session.Progress.Level < 49 || !_schedule.IsOpen(todo)
-            || !_functions.IsOpen(session, entry == ChickenEntry ? 65 : 6401)) return ErrorCodes.FeatureUnavailable;
+        if (!_schedule.IsOpen(todo) || !session.IsBot && (session.Progress.Level < 49
+            || !_functions.IsOpen(session, entry == ChickenEntry ? 65 : 6401))) return ErrorCodes.FeatureUnavailable;
         return session.SceneLoading || session.InstanceId != 0 || session.Dead || _active.ContainsKey(session)
             ? ErrorCodes.DungeonBusy : 0;
     }
