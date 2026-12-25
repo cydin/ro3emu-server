@@ -69,6 +69,23 @@ it carries; up to six kinds are filled up from the list of the game's own system
 client's window offers. Those goods and a missing fee are created for it, and what players pay goes to the bot: this
 changes the realm's economy.
 
+`StallNames` (one is picked for each stall, at most `StallNameMaxLength` characters, 24) and `StallGoods` choose the names
+and goods; then a bot sells only those. The price stays within what the game allows for the item. An item players cannot sell
+in a stall is left out, with a warning at the start. The GM command `!finditem` and the panel's item search show the ids.
+
+```json
+"Ro3Emu": {
+  "SoloWorld": {
+    "Bots": 100,
+    "Stalls": 5,
+    "StallNames": ["Acid Shop", "Cheap potions"],
+    "StallGoods": [{ "Item": 12345, "Count": 20 }, { "Item": 23456, "Count": 5 }]
+  }
+}
+```
+
+A stall already open keeps its name and goods until it is sold out or its seven days are over.
+
 ## Limits
 
 - Raid trials are survived by staying with the captain, not solved: one that wants players apart, or each at a place of
@@ -80,5 +97,6 @@ changes the realm's economy.
 ## Settings
 
 `Ro3Emu__SoloWorld__Companions__AcceptParty`, `__AcceptGuild`, `__AcceptFriends` and
-`__JoinSearches`, all `true` by default, and `Ro3Emu__SoloWorld__Stalls`. They do nothing
+`__JoinSearches`, all `true` by default, and
+`Ro3Emu__SoloWorld__Stalls`, `__StallNames__0` and `__StallGoods__0__Item`. They do nothing
 while `Ro3Emu__SoloWorld__Bots` is 0.

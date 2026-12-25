@@ -10,7 +10,7 @@ namespace Ro3Emu.Server.Game.Bots;
 /// </summary>
 internal sealed partial class BotBrain
 {
-    private static readonly string[] StallNames =
+    private static readonly string[] DefaultStallNames =
         ["Fresh stock!", "Good prices", "S> materials", "Take a look", "Adventurer's goods", "Everything must go", "Cheap cheap", "Bits and pieces"];
 
     /// <summary>Between two openings on the realm, so a street fills up over time.</summary>
@@ -36,8 +36,10 @@ internal sealed partial class BotBrain
             claim.MailUid.Add(letters);
             await HandleAsync(bot, MailService.ClaimMail, claim);
         }
-        foreach (var (entry, count) in services.Stalls.BotNeeds(bot)) await services.Character.AddItemAsync(bot, entry, count);
-        if (services.Stalls.BotOpening(bot, StallNames[Random.Shared.Next(StallNames.Length)]) is { } opening)
+        var goods = services.Options.Value.SoloWorld.StallGoods;
+        foreach (var (entry, count) in services.Stalls.BotNeeds(bot, goods)) await services.Character.AddItemAsync(bot, entry, count);
+        var names = services.Options.Value.SoloWorld.StallNames is { Length: > 0 } own ? own : DefaultStallNames;
+        if (services.Stalls.BotOpening(bot, names[Random.Shared.Next(names.Length)], goods) is { } opening)
             await HandleAsync(bot, StallsService.Start, opening);
     }
 

@@ -71,6 +71,8 @@ public sealed partial class BotDirector(IOptions<ServerOptions> options, Account
     private async Task RunAsync(CancellationToken stop)
     {
         var solo = options.Value.SoloWorld;
+        foreach (var good in solo.StallGoods ?? [])
+            if (!services.Stalls.Shelves(good.Item)) LogUnsellable(log, good.Item, services.Data.ItemName(good.Item));
         var roster = new BotRoster(accounts, roles, world, services.Data, log);
         // The hunting maps, the towns' places and their walks are read once, off the loop, before the bots log in.
         var catalogue = new BotFields(world, lines, services.Data);
@@ -251,6 +253,8 @@ public sealed partial class BotDirector(IOptions<ServerOptions> options, Account
     private static partial void LogStopped(ILogger logger, int count);
     [LoggerMessage(Level = LogLevel.Warning, Message = "Solo world: none of Ro3Emu:SoloWorld:Towns has a born point; no bots")]
     private static partial void LogNoTowns(ILogger logger);
+    [LoggerMessage(Level = LogLevel.Warning, Message = "Solo world: item {Item} ({Name}) of Ro3Emu:SoloWorld:StallGoods cannot be sold in a stall; left out")]
+    private static partial void LogUnsellable(ILogger logger, int item, string name);
     [LoggerMessage(Level = LogLevel.Warning, Message = "Solo world: bot {Account} could not join")]
     private static partial void LogJoinFailed(ILogger logger, string account, Exception error);
     [LoggerMessage(Level = LogLevel.Warning, Message = "Solo world: bot {Account} did not leave cleanly")]

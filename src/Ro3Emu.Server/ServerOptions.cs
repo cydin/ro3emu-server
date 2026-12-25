@@ -544,8 +544,42 @@ public sealed class SoloWorldOptions
     /// </summary>
     public int Stalls { get; set; } = 8;
 
+    /// <summary>The names over the bots' stalls, one picked at random for each; at most <see cref="ServerOptions.StallNameMaxLength"/>
+    /// characters. Unset: the built-in names.</summary>
+    public string[]? StallNames { get; set; }
+
+    /// <summary>What the bots' stalls sell, and nothing else. Unset: what a bot carries and goods of the game's system stalls.</summary>
+    public StallGood[]? StallGoods { get; set; }
+
     /// <summary>How bots answer real players (Ro3Emu:SoloWorld:Companions).</summary>
     public CompanionOptions Companions { get; set; } = new();
+
+    /// <summary>Refuses values out of range at the start (ServerHost).</summary>
+    internal void Validate(string argument, int maxStallName)
+    {
+        if (Bots is < 0 or > 5000)
+            throw new ArgumentOutOfRangeException(argument, Bots, "Ro3Emu:SoloWorld:Bots must be from 0 to 5000.");
+        if (FieldShare is not (>= 0 and <= 1))
+            throw new ArgumentOutOfRangeException(argument, FieldShare, "Ro3Emu:SoloWorld:FieldShare must be from 0 to 1.");
+        if (Stalls is < 0 or > 200)
+            throw new ArgumentOutOfRangeException(argument, Stalls, "Ro3Emu:SoloWorld:Stalls must be from 0 to 200.");
+        if (StallNames?.FirstOrDefault(n => string.IsNullOrWhiteSpace(n) || n.Length > maxStallName) is { } stallName)
+            throw new ArgumentOutOfRangeException(argument, stallName,
+                $"Ro3Emu:SoloWorld:StallNames takes names of 1 to {maxStallName} characters.");
+        if (StallGoods?.Any(g => g.Item <= 0 || g.Count is < 1 or > 9999) == true)
+            throw new ArgumentOutOfRangeException(argument, "Ro3Emu:SoloWorld:StallGoods takes an Item id and a Count from 1 to 9999.");
+        if (FarmMaxLevel is < 0 or > 999)
+            throw new ArgumentOutOfRangeException(argument, FarmMaxLevel, "Ro3Emu:SoloWorld:FarmMaxLevel must be from 0 to 999.");
+    }
+}
+
+/// <summary>One kind of goods in the bots' stalls (Ro3Emu:SoloWorld:StallGoods); the price is one the seller's window offers.</summary>
+public sealed class StallGood
+{
+    /// <summary>The item id (ItemConfig); it must be one players may sell in a stall (TradeConfig).</summary>
+    public int Item { get; set; }
+    /// <summary>How many of it one stall offers, up to the item's own limit.</summary>
+    public int Count { get; set; } = 10;
 }
 
 /// <summary>

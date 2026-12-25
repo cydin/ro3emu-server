@@ -115,14 +115,7 @@ public static class ServerHost
         if (options.KillBagSyncMs > 0 && options.KillBagSyncMaxMs > 0 && options.KillBagSyncMaxMs < options.KillBagSyncMs)
             throw new ArgumentOutOfRangeException(nameof(configuration), options.KillBagSyncMaxMs,
                 "Ro3Emu:KillBagSyncMaxMs must be at least Ro3Emu:KillBagSyncMs.");
-        if (options.SoloWorld.Bots is < 0 or > 5000)
-            throw new ArgumentOutOfRangeException(nameof(configuration), options.SoloWorld.Bots, "Ro3Emu:SoloWorld:Bots must be from 0 to 5000.");
-        if (options.SoloWorld.FieldShare is not (>= 0 and <= 1))
-            throw new ArgumentOutOfRangeException(nameof(configuration), options.SoloWorld.FieldShare, "Ro3Emu:SoloWorld:FieldShare must be from 0 to 1.");
-        if (options.SoloWorld.Stalls is < 0 or > 200)
-            throw new ArgumentOutOfRangeException(nameof(configuration), options.SoloWorld.Stalls, "Ro3Emu:SoloWorld:Stalls must be from 0 to 200.");
-        if (options.SoloWorld.FarmMaxLevel is < 0 or > 999)
-            throw new ArgumentOutOfRangeException(nameof(configuration), options.SoloWorld.FarmMaxLevel, "Ro3Emu:SoloWorld:FarmMaxLevel must be from 0 to 999.");
+        options.SoloWorld.Validate(nameof(configuration), options.StallNameMaxLength);
         if (options.ChatCooldowns.Any(c => c.Value is < 0 or > 3600))
             throw new ArgumentOutOfRangeException(nameof(configuration), "Ro3Emu:ChatCooldowns takes 0 to 3600 seconds per channel.");
         // An empty GM list means everyone only on a server that only this machine reaches, and not on a host started

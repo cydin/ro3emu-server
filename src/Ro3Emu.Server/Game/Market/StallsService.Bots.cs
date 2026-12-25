@@ -17,12 +17,21 @@ public sealed partial class StallsService
         && (PublicParams.Of(_data).StallsMapID ?? []).Contains(s.SceneEntry) && PlayerGate(s) == 0;
 
     /// <summary>What it must bring for a proper stall: the fee it lacks, and goods of the system stalls' own list
-    /// (StallSystemItem) that players may trade as well, so no bot sells what the game does not sell in the street.</summary>
-    internal List<(int Entry, int Count)> BotNeeds(GameSession s)
+    /// (StallSystemItem) that players may trade as well, so no bot sells what the game does not sell in the street. With
+    /// <paramref name="own"/> goods (Ro3Emu:SoloWorld:StallGoods) it brings those instead.</summary>
+    internal List<(int Entry, int Count)> BotNeeds(GameSession s, StallGood[]? own)
     {
         var needs = new List<(int, int)>();
         if (PublicParams.Of(_data).StallsExpenses is [var currency, var fee] && s.Progress?.Currency.GetValueOrDefault((int)currency) is var held && (held ?? 0) < fee)
             needs.Add(((int)currency, (int)(fee - (held ?? 0))));
+        if (own is { Length: > 0 })
+        {
+            var picked = own.Where(g => Shelves(g.Item)).ToArray();
+            Random.Shared.Shuffle(picked);
+            foreach (var good in picked.Take(MaxGrid(s)))
+                if (good.Count - Offers(s).Where(i => i.Entry == good.Item).Sum(i => i.Stack) is > 0 and var missing) needs.Add((good.Item, (int)missing));
+            return needs;
+        }
         var carried = Offers(s).Select(i => i.Entry).ToHashSet();
         var goods = StallSystemItem.All(_data).Where(r => SystemItemAvailable(r.Row) && SaleConfig((int)r.ItemId) != null && !carried.Contains((int)r.ItemId))
             .Select(r => (int)r.ItemId).Distinct().ToArray();
@@ -33,11 +42,13 @@ public sealed partial class StallsService
         return needs;
     }
 
-    /// <summary>33401 with what the bag holds, each at one of the prices the seller's window offers; null: nothing to sell.</summary>
-    internal PlayerStartStallsReq? BotOpening(GameSession s, string title)
+    /// <summary>33401 with what the bag holds, each at one of the prices the seller's window offers, of the realm's
+    /// <paramref name="own"/> goods only if it names any; null: nothing to sell.</summary>
+    internal PlayerStartStallsReq? BotOpening(GameSession s, string title, StallGood[]? own)
     {
+        var counts = own is { Length: > 0 } ? own.GroupBy(g => g.Item).ToDictionary(g => g.Key, g => (long)g.Max(x => x.Count)) : null;
         var request = new PlayerStartStallsReq { StallsTitle = title };
-        foreach (var item in Offers(s).Take(MaxGrid(s)))
+        foreach (var item in Offers(s).Where(i => counts?.ContainsKey(i.Entry) != false).Take(MaxGrid(s)))
         {
             if (SaleConfig(item.Entry) is not { } config) continue;
             var (min, max) = Range(config);
@@ -45,10 +56,13 @@ public sealed partial class StallsService
             int currency = (int)new TradeConfig(config).Money;
             if (price > int.MaxValue || !ValidPrice(config, (int)price, currency)) continue;
             request.Itembase.Add(new StallsPutItem
-            { Itemid = item.Guid, Itemnum = Math.Min(item.Stack, new TradeConfig(config).ShelveLimit), Price = (int)price, Pricetype = currency });
+            { Itemid = item.Guid, Itemnum = Math.Min(Math.Min(item.Stack, counts?[item.Entry] ?? item.Stack), new TradeConfig(config).ShelveLimit), Price = (int)price, Pricetype = currency });
         }
         return request.Itembase.Count > 0 ? request : null;
     }
+
+    /// <summary>Whether players may put the item into a stall at all now (TradeConfig: tradeable, in season, a shelf limit).</summary>
+    internal bool Shelves(int entry) => SaleConfig(entry) is { } config && new TradeConfig(config).ShelveLimit > 0;
 
     private IEnumerable<Accounts.InvItem> Offers(GameSession s) =>
         s.Items.Where(i => i.Stack > 0 && SaleConfig(i.Entry) is { } config && new TradeConfig(config).ShelveLimit > 0 && _trade.TransactionItemError(s, i) == 0);

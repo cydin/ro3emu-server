@@ -336,6 +336,24 @@ public sealed class SoloWorldPartyTests : IAsyncLifetime
         Assert.Equal(offer.Price, (await _server.OnLoopAsync(StallAsync))!.Gains.Values.Sum());
     }
 
+    [Fact]
+    public async Task TheRealmChoosesWhatBotsSellAndTheStallsName()
+    {
+        await StartAsync(o =>
+        {
+            o.SoloWorld.Stalls = 1;
+            o.SoloWorld.StallNames = ["Acid Shop"];
+            o.SoloWorld.StallGoods = [new() { Item = Potion, Count = 7 }, new() { Item = 987654321 }];
+        });
+        await using var player = await _server.InWorldAsync("Buyer");
+        var bot = await BotAsync();
+        await _server.UntilAsync(() => StallsService.HasStall(bot), "the bot opened its stall", TimeSpan.FromSeconds(120));
+        var stall = await _server.OnLoopAsync(() => _server.Service<MarketStore>().ReadCurrentAsync<StallsService.StallRow>("stall", $"p:{bot.Role!.Id}"));
+        Assert.Equal("Acid Shop", stall!.Title);
+        var offer = Assert.Single(stall.Stock);
+        Assert.Equal((Potion, 7L), (offer.Item.Entry, offer.Item.Stack));
+    }
+
     /// <summary>
     /// Parties under stress on threaded loops: for a while the captain invites, kicks, travels, enters and leaves the dungeon in
     /// any order, while his bots are hurt, killed and marked by a boss. Then he disbands: every bot is alive, out of the
