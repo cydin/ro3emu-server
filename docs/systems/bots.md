@@ -101,24 +101,23 @@ A stall already open keeps its name and goods until it is sold out or its seven 
 
 ## Orders and talk
 
-A player writes in the party chat, in Malay or English (`BotOrders`); a short line only, so ordinary talk is not taken for an
-order. "healer tunggu" or a bot's name first gives it to that one; "semua" or "bot" to all.
+A player writes in the party chat, in English (`BotOrders`); a short line only, so ordinary talk is not taken for an order.
+"healer wait" or a bot's name first gives it to that one; "all" or "bots" to all.
 
 | Line | The bots |
 |---|---|
-| `tunggu`, `stay` / `ikut`, `follow` | stay where they stand (at most 10 minutes) / follow again |
-| `serang`, `attack` | attack the speaker's target first |
-| `jangan serang`, `passive` | do not fight; they still heal |
-| `jimat skill`, `save skill` / `guna semua skill`, `all out` | keep skills with a cooldown from 15 s / use everything |
-| `rapat`, `stack` / `sebar`, `spread` | stand on the captain / 7 m round him |
-| `jadi tank`, `be tank` / `jadi dps`, `be dps` | take that part |
-| `bebas`, `reset` | forget all of these |
-| `balik`, `leave party` | leave the party |
-| `arahan`, `commands` | one bot lists them |
+| `stay`, `wait` / `follow`, `come` | stay where they stand (at most 10 minutes) / follow again |
+| `attack`, `kill`, `focus` | attack the speaker's target first |
+| `stop attack`, `passive` | do not fight; they still heal |
+| `save skill` / `all out`, `use all skills` | keep skills with a cooldown from 15 s / use everything |
+| `stack` / `spread` | stand on the captain / 7 m round him |
+| `be tank` / `be dps` | take that part |
+| `reset` | forget all of these |
+| `leave party`, `go home` | leave the party |
+| `commands` | one bot lists them |
 
 With `Ro3Emu:SoloWorld:Chat` bots also answer a greeting, a thank-you, a question for their level or job in the party, guild,
-whisper and, near by, the map channel, and say a word when they join, fall or win. The lines are fixed (`BotTalk`, `Language`
-"ms" or "en"). Asked whether it is a bot, a bot says yes. The client shows a line only with the parameters of its own chat
+whisper and, near by, the map channel, and say a word when they join, fall or win. The lines are fixed (`BotTalk`). Asked whether it is a bot, a bot says yes. The client shows a line only with the parameters of its own chat
 window, so an answer takes over the speaker's.
 
 ## Parts in a party
@@ -159,6 +158,6 @@ as companions and leave when he does.
 
 `Ro3Emu__SoloWorld__Companions__AcceptParty`, `__AcceptGuild`, `__AcceptFriends` and
 `__JoinSearches`, all `true` by default, and
-`Ro3Emu__SoloWorld__StrongGear`, `__Costumes`, `__CostumeMaxQuality`, `__Chat`, `__Language`, `__GrowthPerDay`, `__GuildHelpers`,
+`Ro3Emu__SoloWorld__StrongGear`, `__Costumes`, `__CostumeMaxQuality`, `__Chat`, `__GrowthPerDay`, `__GuildHelpers`,
 `__MockBattleSize`, `__Stalls`, `__StallPricePercent`, `__StallNames__0` and `__StallGoods__0__Item`. They do nothing
 while `Ro3Emu__SoloWorld__Bots` is 0.

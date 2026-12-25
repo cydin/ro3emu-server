@@ -41,7 +41,7 @@ internal sealed partial class BotBrain
                 Answer(bot, 0.5, 2, DungeonMatchService.Ready,
                     new MatchReadyReq { MatchEntryId = check.MatchEntryId, PlayerId = bot.Role?.Id ?? 0, IsReady = true });
                 break;
-            case DungeonResultNotify: Remark(bot, Talk.Won, 0.35); break;
+            case DungeonResultNotify: Remark(bot, BotTalk.Won, 0.35); break;
             case CancelMatchNotify or FailMatchNtf when bot.GetSlot(Mind) is { } mind:
                 mind.HiredUntil = TimeSpan.Zero;
                 mind.Matched = false;
@@ -57,7 +57,7 @@ internal sealed partial class BotBrain
                 Heed(bot, muster.UId, DungeonService.Enter, new EnterDungeonReq { SceneEntry = muster.SceneEntryID });
                 break;
             case EntityReliveReceiveInviteNotify offer:
-                Remark(bot, Talk.Thanks, 0.4);
+                Remark(bot, BotTalk.Thanks, 0.4);
                 Answer(bot, 0.5, 1.5, WorldCoreService.ReliveAccept,
                     new EntityReliveInviteAcceptReq { SourceEntityID = offer.SourceEntityID, IsAccept = true });
                 break;

@@ -16,8 +16,6 @@ internal sealed partial class BotBrain
     private const int MapChannel = 4, TeamChannel = 3, GuildChannel = 2;
     private const float Earshot = 12f;
     private static readonly TimeSpan Quiet = TimeSpan.FromSeconds(8), QuietOnTheMap = TimeSpan.FromSeconds(45), StaysFor = TimeSpan.FromMinutes(10);
-    private BotTalk? _talkCache;
-    private BotTalk Talk => _talkCache ??= new BotTalk(services.Options.Value.SoloWorld.Language);
     private bool Chatty => services.Options.Value.SoloWorld.Chat;
 
     /// <summary>ChatService.Heard: a line a player sent, on his loop.</summary>
@@ -61,7 +59,7 @@ internal sealed partial class BotBrain
             if (BotOrders.Read(line.Content, bot.Role?.Name ?? "", duty) is not { } order) continue;
             long target = speaker.Combat.LockTarget;
             loop.PostOn(bot, () => { Obey(bot, order, target); return Task.CompletedTask; });
-            if (!spoken) Say(bot, Back(bot, speaker, line, order switch { BotOrder.Help => Talk.Orders, BotOrder.Leave => Talk.Bye, _ => Talk.Yes }), 0.6, 1.6);
+            if (!spoken) Say(bot, Back(bot, speaker, line, order switch { BotOrder.Help => BotTalk.Orders, BotOrder.Leave => BotTalk.Bye, _ => BotTalk.Yes }), 0.6, 1.6);
             spoken = true;
         }
         if (!spoken && OneOf(bots) is { } one) Reply(one, speaker, line);
@@ -92,7 +90,7 @@ internal sealed partial class BotBrain
     {
         if (!Chatty || bot.Role == null || bot.GetSlot(Mind) is not { } mind || TickNow < mind.NextTalk) return;
         string job = JobConfig.Get(services.Data, bot.Progress?.Career ?? 0)?.Name.FirstOrDefault() is > 0 and var name ? services.Data.Text(name) : "";
-        if ((Talk.Answer(line.Content, bot.Progress?.Level ?? 1, job) ?? (always ? Talk.Lost : null)) is not { } answer) return;
+        if ((BotTalk.Answer(line.Content, bot.Progress?.Level ?? 1, job) ?? (always ? BotTalk.Lost : null)) is not { } answer) return;
         mind.NextTalk = TickNow + (always ? TimeSpan.FromSeconds(2) : quiet ?? Quiet);
         Say(bot, Back(bot, speaker, line, answer), 1.2, 3.5);
     }

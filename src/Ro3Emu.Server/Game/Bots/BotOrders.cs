@@ -9,8 +9,8 @@ internal enum BotOrder { Follow, Stay, Attack, Passive, Free, Save, AllOut, Stac
 internal enum BotDuty { Damage, Tank, Healer }
 
 /// <summary>
-/// Reads an order from a chat line, in Malay or English: a short line that starts with one of the phrases, at most two
-/// words longer, so ordinary talk is not taken for one. A bot's name or a role before it ("healer tunggu") gives it to
+/// Reads an order from a chat line, in English: a short line that starts with one of the phrases, at most two
+/// words longer, so ordinary talk is not taken for one. A bot's name or a role before it ("healer wait") gives it to
 /// that bot only. All of it is ours (inferred).
 /// </summary>
 internal static class BotOrders
@@ -20,28 +20,28 @@ internal static class BotOrders
     /// <summary>In this order: a phrase another one starts with comes after it.</summary>
     private static readonly (BotOrder Order, string[] Phrases)[] Phrases =
     [
-        (BotOrder.Save, ["jangan guna skill besar", "jangan guna skill", "simpan skill", "jimat skill", "jimat", "save skill", "no big skills"]),
-        (BotOrder.Passive, ["jangan serang", "jangan attack", "berhenti serang", "stop serang", "stop attack", "dont attack", "hold fire", "pasif", "passive"]),
-        (BotOrder.AllOut, ["guna semua skill", "guna skill besar", "guna skill", "all out", "burst"]),
-        (BotOrder.Tank, ["jadi tank", "be tank", "tank it"]),
-        (BotOrder.Damage, ["jadi dps", "be dps"]),
-        (BotOrder.Attack, ["serang", "attack", "bunuh", "kill", "fokus", "focus", "hentam", "pukul"]),
-        (BotOrder.Stay, ["jangan ikut", "tunggu", "stay", "wait", "stop", "berhenti", "tahan"]),
-        (BotOrder.Follow, ["ikut", "follow", "jom", "sini", "mari", "come"]),
-        (BotOrder.Stack, ["rapat", "berkumpul", "kumpul", "stack"]),
-        (BotOrder.Spread, ["berpecah", "pecah", "sebar", "spread"]),
-        (BotOrder.Free, ["bebas", "macam biasa", "normal", "reset"]),
+        (BotOrder.Save, ["save skills", "save skill", "no big skills", "dont use big skills"]),
+        (BotOrder.Passive, ["stop attacking", "stop attack", "dont attack", "hold fire", "passive"]),
+        (BotOrder.AllOut, ["use all skills", "all out", "burst"]),
+        (BotOrder.Tank, ["be tank", "tank it"]),
+        (BotOrder.Damage, ["be dps"]),
+        (BotOrder.Attack, ["attack", "kill", "focus"]),
+        (BotOrder.Stay, ["dont follow", "stay", "wait", "stop"]),
+        (BotOrder.Follow, ["follow", "come"]),
+        (BotOrder.Stack, ["stack", "group up"]),
+        (BotOrder.Spread, ["spread"]),
+        (BotOrder.Free, ["reset", "as usual"]),
     ];
 
     /// <summary>These only as the whole line.</summary>
     private static readonly (BotOrder Order, string[] Lines)[] Lines =
     [
-        (BotOrder.Leave, ["balik", "balik dulu", "keluar party", "leave party", "go home"]),
-        (BotOrder.Help, ["arahan", "commands", "bot help", "bantuan bot"]),
+        (BotOrder.Leave, ["leave party", "leave the party", "go home"]),
+        (BotOrder.Help, ["commands", "bot help"]),
     ];
 
     private static readonly (string Word, BotDuty? Duty)[] Groups =
-        [("semua", null), ("all", null), ("bot", null), ("tank", BotDuty.Tank), ("healer", BotDuty.Healer), ("dps", BotDuty.Damage)];
+        [("all", null), ("bots", null), ("bot", null), ("tank", BotDuty.Tank), ("healer", BotDuty.Healer), ("dps", BotDuty.Damage)];
 
     /// <summary>The order in <paramref name="line"/> for a bot of this name and duty; null: none, or not for it.</summary>
     internal static BotOrder? Read(string line, string name, BotDuty duty)

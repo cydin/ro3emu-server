@@ -10,31 +10,32 @@ namespace Ro3Emu.Tests;
 public sealed class SoloWorldTalkTests
 {
     [Theory]
-    [InlineData("Tunggu sini", nameof(BotOrder.Stay))]
-    [InlineData("serang target aku!", nameof(BotOrder.Attack))]
-    [InlineData("jangan serang", nameof(BotOrder.Passive))]
-    [InlineData("jangan guna skill besar", nameof(BotOrder.Save))]
-    [InlineData("follow", nameof(BotOrder.Follow))]
+    [InlineData("Wait here", nameof(BotOrder.Stay))]
+    [InlineData("attack my target!", nameof(BotOrder.Attack))]
+    [InlineData("stop attack", nameof(BotOrder.Passive))]
     [InlineData("don't attack", nameof(BotOrder.Passive))]
-    [InlineData("aria rapat", nameof(BotOrder.Stack))]
-    [InlineData("healer tunggu", nameof(BotOrder.Stay))]
-    [InlineData("semua ikut", nameof(BotOrder.Follow))]
-    [InlineData("balik", nameof(BotOrder.Leave))]
-    [InlineData("tank tunggu", null)] // not this one
-    [InlineData("balik town jom kita jual barang", null)] // talk, not an order to leave
-    [InlineData("serang ke?", null)]
-    [InlineData("tunggu aku nak pergi minum air kejap", null)]
-    [InlineData("hai semua", null)]
-    public void OrdersAreShortLinesInEitherLanguage(string line, string? order) =>
+    [InlineData("save skill", nameof(BotOrder.Save))]
+    [InlineData("follow", nameof(BotOrder.Follow))]
+    [InlineData("don't follow", nameof(BotOrder.Stay))]
+    [InlineData("aria stack", nameof(BotOrder.Stack))]
+    [InlineData("healer wait", nameof(BotOrder.Stay))]
+    [InlineData("all follow", nameof(BotOrder.Follow))]
+    [InlineData("leave party", nameof(BotOrder.Leave))]
+    [InlineData("all out", nameof(BotOrder.AllOut))]
+    [InlineData("tank wait", null)] // not this one
+    [InlineData("go home and sell our stuff", null)] // talk, not an order to leave
+    [InlineData("attack?", null)]
+    [InlineData("wait i need to get some water first", null)]
+    [InlineData("hi all", null)]
+    public void OrdersAreShortEnglishLines(string line, string? order) =>
         Assert.Equal(order, BotOrders.Read(line, "Aria", BotDuty.Healer)?.ToString());
 
     [Fact]
     public void ABotSaysThatItIsOneWhenAsked()
     {
-        Assert.Contains("bot", new BotTalk("ms").Answer("kau ni bot ke", 60, "Knight"), StringComparison.Ordinal);
-        Assert.Contains("bot", new BotTalk("en").Answer("are you a bot?", 60, "Knight"), StringComparison.Ordinal);
-        Assert.Contains("60", new BotTalk("ms").Answer("lvl berapa ke", 60, "Knight"), StringComparison.Ordinal);
-        Assert.Null(new BotTalk("ms").Answer("malam ni kita buat apa pun boleh asal semua orang setuju", 60, "Knight"));
+        Assert.Contains("bot", BotTalk.Answer("are you a bot?", 60, "Knight"), StringComparison.Ordinal);
+        Assert.Contains("60", BotTalk.Answer("what lvl are you", 60, "Knight"), StringComparison.Ordinal);
+        Assert.Null(BotTalk.Answer("tonight we can do anything as long as everybody agrees", 60, "Knight"));
     }
 
     [Fact]

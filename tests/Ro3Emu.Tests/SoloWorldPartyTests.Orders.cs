@@ -22,7 +22,7 @@ public sealed partial class SoloWorldPartyTests
         string channel = $"3_{captain.WorldState.UnitTeamId}";
         await player.JoinChatAsync(channel);
 
-        await player.SendChatAsync(channel, 2, "tunggu sini", channelIndex: 3);
+        await player.SendChatAsync(channel, 2, "wait here", channelIndex: 3);
         await _server.UntilAsync(() => said.Any(l => l.ReceiveId == channel && l.Content.Length > 0), "it answers", Wait);
         // The client shows a line only with its channel's parameters, and the sender's own id.
         Assert.Contains("\"iChannelIndex\":3", said.First().ExtraParam, StringComparison.Ordinal);
@@ -31,20 +31,20 @@ public sealed partial class SoloWorldPartyTests
         await Loop(() => Place(captain, x > 128 ? x - 40 : x + 40, z));
         await PassAsync(TimeSpan.FromSeconds(4));
         Assert.True(await Read(() => Apart(captain, bot)) > 30, "it did not stay");
-        await player.SendChatAsync(channel, 2, "ikut", channelIndex: 3);
+        await player.SendChatAsync(channel, 2, "follow", channelIndex: 3);
         await _server.UntilAsync(() => Apart(captain, bot) < 6, "it follows again", Wait);
 
         // It leaves a monster alone when told to, and takes it on when told that.
-        await player.SendChatAsync(channel, 2, "jangan serang", channelIndex: 3);
+        await player.SendChatAsync(channel, 2, "stop attack", channelIndex: 3);
         await _server.UntilAsync(() => Companion(bot).Passive, "it was told", Wait);
         var monster = await SpawnAsync(captain, 4);
         await player.SendGameAsync(CombatService.LockEnemy, new LockEnemyReq { EnemyId = monster.Uid });
         await PassAsync(TimeSpan.FromSeconds(2));
         Assert.NotEqual(monster.Uid, await Read(() => bot.Combat.LockTarget));
-        await player.SendChatAsync(channel, 2, "serang target aku", channelIndex: 3);
+        await player.SendChatAsync(channel, 2, "attack my target", channelIndex: 3);
         await _server.UntilAsync(() => bot.Combat.LockTarget == monster.Uid, "it attacks his target", Wait);
 
-        await player.SendChatAsync(channel, 2, "balik", channelIndex: 3);
+        await player.SendChatAsync(channel, 2, "leave party", channelIndex: 3);
         await _server.UntilAsync(() => bot.WorldState.UnitTeamId == 0, "it left", Wait);
         Assert.Equal(0, _server.Service<BotDirector>().FailedTurns);
     }
@@ -56,7 +56,7 @@ public sealed partial class SoloWorldPartyTests
         await using var player = await _server.InWorldAsync("Curious");
         var bot = await BotAsync();
         long self = _server.Session(player).Role!.Id;
-        await player.SendChatAsync(bot.Role!.Id.ToString(CultureInfo.InvariantCulture), 1, "kau bot ke?", channelIndex: 1);
+        await player.SendChatAsync(bot.Role!.Id.ToString(CultureInfo.InvariantCulture), 1, "are you a bot?", channelIndex: 1);
         TextChatMessage line;
         do line = await player.NextChatLineAsync(); while (line.SenderId == self.ToString(CultureInfo.InvariantCulture)); // his own comes back too
         Assert.Equal(bot.Role.Id.ToString(CultureInfo.InvariantCulture), line.SenderId);

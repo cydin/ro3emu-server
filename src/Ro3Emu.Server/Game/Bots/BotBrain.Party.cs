@@ -110,7 +110,7 @@ internal sealed partial class BotBrain
         bool matched = mind.Matched;
         mind.Matched = false;
         // A matched party can form in the room itself, which is no place to go back to: it stays where the room lets it out.
-        if (bot.InstanceId == 0) Remark(bot, Talk.Hello, 0.6);
+        if (bot.InstanceId == 0) Remark(bot, BotTalk.Hello, 0.6);
         return new BotCompanion(bot.InstanceId == 0 ? bot.SceneEntry : 0, new MapPoint(at.X, at.Y, at.Z, bot.Face))
         { LastNear = now, Matched = matched, Since = now, Solo = bot.WorldState.UnitTeamId == 0 };
     }
@@ -199,7 +199,7 @@ internal sealed partial class BotBrain
         if (c.DownSince == null)
         {
             c.DownSince = now;
-            Remark(bot, Talk.Down, 0.2);
+            Remark(bot, BotTalk.Down, 0.2);
             mind.Generation++;
             mind.Target = null;
             mind.Locked = 0;
