@@ -31,7 +31,7 @@
 | Character and items | [levelling from Lv 20 to 40](systems/leveling.md) · [Astral Level (Paragon)](systems/paragon.md) · [Starshatter ritual](systems/starshatter.md) · [title ranks](systems/titles.md) · [equipment grids](systems/equipment.md) · [equipment affixes](systems/equipment-affixes.md) · [build presets](systems/genre.md) · [wardrobe](systems/wardrobe.md) · [mounts and totems](systems/mount-totem.md) |
 | Pets | [pets](systems/pet.md) · [ordinary guardian skills](systems/pet-guardian-skills.md) · [pets in the world](systems/pet-world-follow.md) · [tower companions and Bonus Time](systems/tower-pets-afk.md) |
 | Life jobs | [life jobs and production](systems/lifejob.md) · [gathering](systems/gathering.md) |
-| Social | [Tavern](systems/tavern.md) |
+| Social | [Tavern](systems/tavern.md) · [bots as companions](systems/bots.md) |
 | World look | [optional night look](systems/night-cycle.md) |
 | Economy | [gift codes](systems/gift-codes.md) · [currency redemption and paid products](systems/shop-currency.md) · [trade and stalls](systems/trade-stalls.md) · [auctions](systems/auction.md) · [mail](systems/mail.md) · [durable activity settlement](systems/durable-settlement.md) |
 | Guilds | [guilds](systems/guild.md) · [territory wars](systems/territory-wars.md) · [escort and guild trading](systems/territory-escort.md) |

@@ -76,6 +76,7 @@ public sealed partial class CombatEffectsService
         boss.Face = face;
         var origin = boss.Pos;
         var center = skill.Area == BossSkillArea.AroundTarget && hasTarget ? targetPos : origin;
+        rt.Marked = new BossMark(skill, serial, origin, center, face, now, chant);
         long targetId = !hasTarget || skill.Area is not (BossSkillArea.Target or BossSkillArea.AroundTarget) ? 0
             : role?.Id ?? pet!.Uid;
         await SendMonsterTimelineAsync(boss, new UseInSkillInfo
@@ -93,7 +94,7 @@ public sealed partial class CombatEffectsService
         for (int i = 0; i < skill.HitMs.Length; i++)
         {
             var hit = new BossSkillHit(boss, player, role, pet, skill, serial, session, origin, center, face, show, i, options);
-            ScheduleRuntime(boss.WorldScene, TimeSpan.FromMilliseconds(Math.Max(0, skill.HitMs[i] + chant - skill.ChantMs)), () =>
+            ScheduleRuntime(boss.WorldScene, TimeSpan.FromMilliseconds(rt.Marked.HitDelayMs(i)), () =>
                 BossSkillHitAsync(hit));
         }
         _log.LogDebug("Boss {Npc} casts {Skill} (phase {Phase})", boss.Template.NpcId, skill.Id, rt.Phase);

@@ -183,7 +183,7 @@ The loop's own budgets, the watchdog, the shutdown drain and realm priority use 
   `BotBrain` is one ticker with a 2 ms budget per tick, and its path searches run on the thread pool (16 at most).
   Bots are off by default (`SoloWorld:Bots`, up to 5000). Awake (a real player is on their map) they save like
   players, through the same plans and receipts; asleep they do nothing and no plan may write them. They skip the lazy
-  role-part saves and the logout saves.
+  role-part saves and the logout saves. In a player's party a bot is a companion ([bots](systems/bots.md)) and stays awake.
 - **Off-loop readers:** `SessionRegistry` keeps a copy-on-write snapshot so the panel and metrics can list sessions.
 
 ### Loop health

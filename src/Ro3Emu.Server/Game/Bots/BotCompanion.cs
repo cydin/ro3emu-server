@@ -1,0 +1,36 @@
+using Ro3Emu.Server.Maps;
+
+namespace Ro3Emu.Server.Game.Bots;
+
+/// <summary>What a bot remembers while it is in a player's party (loop-owned, on its <see cref="BotMind"/>).</summary>
+internal sealed class BotCompanion(long homeScene, int homeLine, MapPoint home)
+{
+    /// <summary>Where it stood when it joined: it goes back there once the party is over.</summary>
+    internal long HomeScene { get; } = homeScene;
+    internal int HomeLine { get; } = homeLine;
+    internal MapPoint Home { get; } = home;
+
+    /// <summary>Its castable skills by use, read again now and then (a level-up, a new skill).</summary>
+    internal BotSkillBook? Book { get; set; }
+    internal TimeSpan BookUntil { get; set; }
+    /// <summary>Where the turn over its attack skills resumes.</summary>
+    internal int AttackTurn { get; set; }
+    /// <summary>Buffs tried on an ally, by (skill, role): not again before this time, whether or not it took.</summary>
+    internal Dictionary<(int Skill, long Role), TimeSpan> Tried { get; } = [];
+
+    /// <summary>The point its present walk goes to; null while it stands.</summary>
+    internal (float X, float Z)? Goal { get; set; }
+    /// <summary>It walks out of danger until it arrives: nothing else moves it.</summary>
+    internal bool Evading { get; set; }
+    /// <summary>When it may next step back from monsters at its side.</summary>
+    internal TimeSpan NextRetreat { get; set; }
+    /// <summary>When it was last near its captain: too long ago and it catches up at once.</summary>
+    internal TimeSpan LastNear { get; set; }
+
+    /// <summary>When it may next ask for a map change, a leave, a new leader or a revive.</summary>
+    internal TimeSpan NextRequest { get; set; }
+    /// <summary>Since when no real player is online in the party.</summary>
+    internal TimeSpan? AloneSince { get; set; }
+    /// <summary>Since when it lies dead.</summary>
+    internal TimeSpan? DownSince { get; set; }
+}

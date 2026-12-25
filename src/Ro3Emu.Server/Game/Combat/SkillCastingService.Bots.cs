@@ -56,13 +56,18 @@ public sealed partial class SkillCastingService
         return false;
     }
 
-    /// <summary>A bot's HP as a share of its max HP, in permyriad (the trees' IsHpPassCheck reads the percentage).</summary>
-    internal int BotHpPermyriad(GameSession s)
+    /// <summary>A bot's (or its party member's) HP as a share of the max HP, in permyriad (the trees' IsHpPassCheck reads
+    /// the percentage).</summary>
+    internal int BotHpPermyriad(GameSession s) => Share(s, AttributeId.Hp, AttributeId.MaxHp);
+
+    /// <summary>Its SP as a share of its max SP, in permyriad.</summary>
+    internal int BotSpPermyriad(GameSession s) => Share(s, AttributeId.Sp, AttributeId.MaxSp);
+
+    private int Share(GameSession s, int current, int most)
     {
         _character.ReuseStatsInThisWork(s);
         var stats = _character.Stats(s);
-        long max = Math.Max(1, stats[AttributeId.MaxHp]);
-        return (int)Math.Clamp(stats[AttributeId.Hp] * 10000 / max, 0, 10000);
+        return (int)Math.Clamp(stats[current] * 10000 / Math.Max(1, stats[most]), 0, 10000);
     }
 
     /// <summary>Whether everyone a bot's buff skill <paramref name="id"/> would reach still holds its buff.</summary>

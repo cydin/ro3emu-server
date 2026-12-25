@@ -85,7 +85,11 @@ internal sealed partial class BotBrain(BotDirector director, RoleSessionService 
         pass.AwakeThisTick.Clear();
         if (turn % PrunePhases == 0) PruneAwake(pass);
         if (director.Stopping) return;
-        if (turn % FightPhases == 0) FightPass(pass, shard.Shard, time.Now);
+        if (turn % FightPhases == 0)
+        {
+            FightPass(pass, shard.Shard, time.Now);
+            CompanionPass(shard, time.Now);
+        }
         long slot = SessionPhases.SlotOf(time.Now), started = Stopwatch.GetTimestamp();
         var sessions = shard.Sessions;
         int count = sessions.Count, start = count == 0 ? 0 : pass.Resume % count;
@@ -94,7 +98,7 @@ internal sealed partial class BotBrain(BotDirector director, RoleSessionService 
             // A bot without a mind is still logging in (Joined gives it one).
             int i = (start + step) % count;
             var bot = sessions[i];
-            if (!bot.IsBot || bot.Role is not { } role || bot.SceneLoading || bot.GetSlot(Mind) is not { } mind) continue;
+            if (!bot.IsBot || bot.Role is not { } role || bot.SceneLoading || bot.GetSlot(Mind) is not { } mind || InParty(bot, mind)) continue;
             if (!SessionPhases.Due(role.Id, Phases, slot, ref mind.DecidedSlot)) continue;
             Decide(bot, mind, time.Now);
             if (Stopwatch.GetElapsedTime(started).TotalMilliseconds <= TickBudgetMs) continue;
@@ -346,4 +350,8 @@ internal sealed class BotMind
     /// <summary>When a farmer next takes a break; whether it takes its anchor anew (after a revive moved it).</summary>
     internal TimeSpan NextBreak { get; set; }
     internal bool Reanchor { get; set; }
+    /// <summary>While it is in a player's party (BotBrain.Party); null for a bot on its own.</summary>
+    internal BotCompanion? Companion { get; set; }
+    /// <summary>It answered a dungeon ready check and does not answer the same one again before this.</summary>
+    internal TimeSpan ReadyAnswerUntil { get; set; }
 }

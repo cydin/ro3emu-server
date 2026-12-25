@@ -207,6 +207,12 @@ internal sealed partial class BotBrain
             mind.CastAt = now + CastReply;
             return;
         }
+        Swing(bot, mind, target, now);
+    }
+
+    /// <summary>The career's normal attack, unless the server's attack loop is already on this target.</summary>
+    private void Swing(GameSession bot, BotMind mind, MonsterUnit target, TimeSpan now)
+    {
         if (bot.SkillCast != null || bot.Attack?.Target == target) return;
         int skill = services.Skills.CurrentAttack(bot);
         if (skill <= 0) { Wait(mind, now, 5, 10); return; }

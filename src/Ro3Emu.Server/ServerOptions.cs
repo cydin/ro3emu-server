@@ -536,6 +536,24 @@ public sealed class SoloWorldOptions
     /// fight with the normal attack only, which stops holding its own against the monsters above it (from level 39-40 ordinary
     /// monsters hit far harder, AttriMonsterConfig). A higher hunter stays offline.</summary>
     public int FarmMaxLevel { get; set; } = 35;
+
+    /// <summary>How bots answer real players (Ro3Emu:SoloWorld:Companions).</summary>
+    public CompanionOptions Companions { get; set; } = new();
+}
+
+/// <summary>
+/// What bots say yes to (Game/Bots/BotBrain.Social.cs). In a party a bot is a companion: it follows the player across maps
+/// and into dungeons, heals, buffs, raises, fights at his side and steps out of a boss's marked areas (docs/systems/bots.md).
+/// Not the original game's (inferred).
+/// </summary>
+public sealed class CompanionOptions
+{
+    /// <summary>Party invitations, and with them the party's dungeon ready checks and rallies.</summary>
+    public bool AcceptParty { get; set; } = true;
+    /// <summary>Guild invitations.</summary>
+    public bool AcceptGuild { get; set; } = true;
+    /// <summary>Friend applications.</summary>
+    public bool AcceptFriends { get; set; } = true;
 }
 
 /// <summary>

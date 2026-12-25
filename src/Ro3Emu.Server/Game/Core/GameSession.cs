@@ -485,6 +485,11 @@ public sealed class GameSession(IGameChannel channel, TrafficLog traffic, TimePr
 
     public Task SendGameAsync(uint msgId, IMessage body)
     {
+        if (Channel is Bots.BotChannel ears)
+        {
+            ears.Heard?.Invoke(msgId, body);
+            return Task.CompletedTask;
+        }
         if (!CanPresent()) return Task.CompletedTask;
         var frame = EntityFrame.Build(msgId, body, out int bodyLength);
         traffic?.ServerToClient(Account, msgId, body.Descriptor, EntityFrame.Body(frame, bodyLength));

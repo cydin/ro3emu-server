@@ -57,6 +57,8 @@ public sealed partial class BotDirector(IOptions<ServerOptions> options, Account
         var brain = _brain;
         scenes.PlayerEntering.Subscribe(destination => WakeAsync(brain, destination.WorldScene));
         loop.Add(_brain);
+        services.Friends.Applied.Add(brain.FriendApplied);
+        services.Teams.RosterChanged.Subscribe(brain.RosterChangedAsync);
         _run = Task.Run(() => RunAsync(_stopping.Token), CancellationToken.None);
         return Task.CompletedTask;
     }
@@ -141,6 +143,7 @@ public sealed partial class BotDirector(IOptions<ServerOptions> options, Account
         await loop.InvokeAsync(() =>
         {
             _online.Add(session);
+            _brain?.Listen(session);
             accounts.MarkBotSteady(member.RoleId); // steady first: a bot rousing on an awake map is marked awake
             using (loop.EnterSession(session)) _brain?.Joined(session); // the bot's mind is its map loop's
             return Task.CompletedTask;

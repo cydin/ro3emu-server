@@ -1,0 +1,58 @@
+# Bots as companions
+
+In-process players (`Ro3Emu:SoloWorld:Bots`) stand in the towns and hunt on the fields. This page covers what they do
+with a real player (`Ro3Emu:SoloWorld:Companions`). None of it is the original game's: every rule, distance and time
+here is *(inferred)*, ours.
+
+## Saying yes
+
+A bot has no client, so `BotChannel.Heard` hands `BotBrain.Social` the messages that would open a window there. It answers
+after a moment with the client's own request, through the same handler.
+
+| It is sent | It answers |
+|---|---|
+| party invitation (42005) | 42006, agreed |
+| guild invitation (32238) | 32239, accepted |
+| friend application (`FriendService.Applied`) | `accept` |
+| dungeon ready check (42033) | 30406, once per check |
+| rally (42010), resurrection offer (31012) | 42011, 31009 |
+| map change (70010) | 30005, the map is loaded |
+
+## In a party
+
+The captain is the leader, or the first real member when a bot leads (it hands the lead over). A companion decides about
+every 0.3 s, the first of these that applies:
+
+1. **Evade** (`BotBrain.Evade`). A boss's cast marks its area on `BossSkillRuntime.Marked`; the bot tests itself against the
+   same geometry as the hit and walks to the nearest safe spot, and does not walk back in before the hit. A healer, a ranged
+   fighter or anyone below 30% HP steps back from monsters at its side.
+2. **Catch up.** Beyond 20 m it drops its target and runs after the captain; beyond 45 m, or without a way for 12 s, it is
+   put beside him.
+3. **Support** (`BotBrain.Support`). Raise the dead, heal whoever is below 75% HP (area heals first when three are), renew
+   missing buffs on every member.
+4. **Fight.** The captain's target, then what he engaged, then what attacks the party; in a dungeon also what stands within
+   12 m of him. It starts no fight on an open map.
+5. **Keep** its own place beside the captain.
+
+`BotSkillBook` sorts every active skill the bot learned, not only the six on its bar: by the client's auto battle tree
+(`_kAutoAttackAI`), else by its row. A skill that neither strikes nor helps an ally (a stance, a stealth, a teleport) is
+left out. `SkillCastingService.BotMayCast` checks each cast before it is sent. A healer keeps 40% of its SP for the party.
+
+It follows to another open map or line. A dungeon takes it in by the ready check; `DungeonService.Admission` does not ask a
+bot for the quests, level or season conditions its leader has to meet. When the captain leaves the room, so does the bot.
+Dead, it waits 8 s for a resurrection and then asks for the map's own revive. Healers do not spend a revive that the whole
+party shares on another bot.
+
+When the party ends, or after two minutes without a real player online, the bot goes back to where it joined.
+
+## Limits
+
+- Only areas from the boss special-skill scheduler are evaded, not ground objects, MVP field scripts or the mechanics of the
+  raid trials.
+- Activities with an entry of their own (matchmaking, Survivor Battle, guild events) are not joined.
+- Party EXP is shared with bots as with any member (`Ro3Emu:PartyExpShare`).
+
+## Settings
+
+`Ro3Emu__SoloWorld__Companions__AcceptParty`, `__AcceptGuild` and `__AcceptFriends`, all `true` by default. They do nothing
+while `Ro3Emu__SoloWorld__Bots` is 0.

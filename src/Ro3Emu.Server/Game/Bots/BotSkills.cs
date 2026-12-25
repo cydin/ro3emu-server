@@ -24,7 +24,7 @@ internal sealed class BotSkills(GameData data, SkillCastingService casting)
     /// <summary>A bare CastSkill(NoTarget): cast whenever it is ready.</summary>
     private static readonly HashSet<string> NowTrees = ["yuandizengyi", "praefatio", "fengzhibu", "guanglie"];
     /// <summary>Heals, by the HP share (permyriad) under which they heal the caster (the trees' IsHpPassCheck on Self).</summary>
-    private static readonly Dictionary<string, int> HealTrees = new()
+    internal static readonly Dictionary<string, int> HealTrees = new()
     {
         ["newheal"] = 7000, ["highheal"] = 7000, ["groupheal"] = 7000, ["sanctuary"] = 7000, ["jisuhuifu"] = 5000, ["jinjizhiliao"] = 9500,
     };
@@ -41,7 +41,7 @@ internal sealed class BotSkills(GameData data, SkillCastingService casting)
     /// <summary>The Skill Bar row (SkillConfig _iSystemType 6, SkillService.QueueSystemType).</summary>
     private const long LineupSystemType = 6;
     /// <summary>_iRelease 1 locks a target; 7 and 8 aim at a ground point; the rest centre on the caster.</summary>
-    private const long LockRelease = 1, GroundRelease = 7, DragRelease = 8;
+    internal const long LockRelease = 1, GroundRelease = 7, DragRelease = 8;
 
     private readonly Dictionary<int, (Kind Kind, int HealBelow)> _kinds = [];
 
@@ -85,7 +85,7 @@ internal sealed class BotSkills(GameData data, SkillCastingService casting)
 
     /// <summary>The request by the row's release: a lock names the target (or the caster), a ground skill aims at the
     /// target's place drawn back to the skill's range, the rest stand on the caster's place (and name a single target).</summary>
-    private static CastSkillReq Build(GameSession bot, long self, SkillConfig row, MonsterUnit? target)
+    internal static CastSkillReq Build(GameSession bot, long self, SkillConfig row, MonsterUnit? target)
     {
         var at = bot.Position;
         float face = target == null ? bot.Face : MathF.Atan2(target.X - at.X, target.Z - at.Z) * 180 / MathF.PI;
@@ -112,14 +112,14 @@ internal sealed class BotSkills(GameData data, SkillCastingService casting)
 
     /// <summary>Whether the target stands within the skill's reach: its _iDistanceMax, or its area (_kRange) for a skill
     /// released on the caster without one, plus the monster's body (m_fModelDamageRadius), as ValidateTarget measures.</summary>
-    private static bool Reaches(GameSession bot, SkillConfig row, MonsterUnit target)
+    internal static bool Reaches(GameSession bot, SkillConfig row, MonsterUnit target)
     {
         float reach = Math.Max(row.DistanceMax, row.Range.FirstOrDefault(0)) / 100f + target.Template.DamageRadius;
         float dx = target.X - bot.Position.X, dz = target.Z - bot.Position.Z;
         return dx * dx + dz * dz <= reach * reach;
     }
 
-    private (Kind Kind, int HealBelow) KindOf(int id, SkillConfig row)
+    internal (Kind Kind, int HealBelow) KindOf(int id, SkillConfig row)
     {
         if (_kinds.TryGetValue(id, out var known)) return known;
         string tree = row.AutoAttackAI ?? "";

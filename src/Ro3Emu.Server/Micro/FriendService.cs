@@ -25,6 +25,14 @@ public sealed class FriendService(AccountStore accounts, SocialOwnerCache cache,
     /// 106016/106017 re-read the relation. Called after the owner keys are released; listeners post their work.</summary>
     public List<Action<long>> RelationChanged { get; } = [];
 
+    /// <summary>An application was stored: (its target, the applicant). Called after the owner keys are released, like
+    /// <see cref="RelationChanged"/>; an in-process player answers it (BotDirector).</summary>
+    internal List<Action<long, long>> Applied { get; } = [];
+
+    /// <summary>A bot accepts <paramref name="applicant"/>: the client's own accept, for a role without a micro connection.</summary>
+    internal Task AcceptForAsync(string account, long self, long applicant) => loop.OnWorldAsync(() => InvokeOnLoopAsync(account, "accept",
+        new Dictionary<object, object?> { ["Uid"] = self, ["Applicant"] = applicant }));
+
     private void NotifyRelation(long role)
     {
         foreach (var handler in RelationChanged)
@@ -35,22 +43,21 @@ public sealed class FriendService(AccountStore accounts, SocialOwnerCache cache,
     /// <summary>On the world's loop, the map loops running on: it reads and writes the relations of the roles it reserved,
     /// and what a change means to a player is posted to their loop (<see cref="RelationChanged"/>).</summary>
     public async ValueTask<object?> InvokeAsync(MicroSession session, string method, object? args) =>
-        await loop.InvokeSharedAsync(() => InvokeOnLoopAsync(session, method, args));
+        await loop.InvokeSharedAsync(() => InvokeOnLoopAsync(session.Account, method, args));
 
     /// <summary>
     /// The caller's own role: the selected role of the game session bound to the micro session's verified account
     /// (LoginService.verifySdk). Null before verifySdk or while no role is selected. Read on the loop.
     /// </summary>
-    private long? CallerRole(MicroSession? session)
+    private long? CallerRole(string? account)
     {
-        string? account = session?.Account;
         if (string.IsNullOrEmpty(account)) return null;
         // Each role is read once: a logout on a map's loop clears it at any time.
         return sessions.All().Where(s => string.Equals(s.Account, account, StringComparison.Ordinal))
             .Select(s => s.Role?.Id).FirstOrDefault(id => id != null);
     }
 
-    private async Task<object?> InvokeOnLoopAsync(MicroSession session, string method, object? args)
+    private async Task<object?> InvokeOnLoopAsync(string? account, string method, object? args)
     {
         if (method is "queryNotification" or "readNotification" or "closeChat") return Ok([]);
         bool fetch = method is "fetchFriendsInfo" or "fetchApplicants" or "fetchBlacklist" or "fetchBeBlacklist";
@@ -59,7 +66,7 @@ public sealed class FriendService(AccountStore accounts, SocialOwnerCache cache,
 
         // Every friend list belongs to the caller's selected role. The client still sends its own role id as Uid
         // (LC_FriendServer.lua: tostring(GetSelfGuid())); it must match and never chooses whose lists are read or changed.
-        if (CallerRole(session) is not long self) return MicroServiceRouter.Fail("no selected role");
+        if (CallerRole(account) is not long self) return MicroServiceRouter.Fail("no selected role");
         if (Uid(args, "Uid") != self)
         {
             string shown = MicroServiceRouter.Clip(method);
@@ -70,7 +77,7 @@ public sealed class FriendService(AccountStore accounts, SocialOwnerCache cache,
         if (fetch)
         {
             using var scope = await owners.EnterAsync("micro/friend/read", [ReservationKey.Role(self)]);
-            if (CallerRole(session) != self) return MicroServiceRouter.Fail("no selected role");
+            if (CallerRole(account) != self) return MicroServiceRouter.Fail("no selected role");
             var read = await cache.LoadSocialAsync([self]);
             var value = read[self];
             // Legacy fetches also expose surviving relation rows for a soft-deleted Uid (now only the caller's own
@@ -124,7 +131,7 @@ public sealed class FriendService(AccountStore accounts, SocialOwnerCache cache,
                     [.. participants.Select(id => ReservationKey.Role(id))]))
                 {
                     // The role may have been deselected while the participant set was staged.
-                    if (CallerRole(session) != self) return MicroServiceRouter.Fail("no selected role");
+                    if (CallerRole(account) != self) return MicroServiceRouter.Fail("no selected role");
                     if (participants.Any(id => loaded[id] is not null && cache.Social(id) is null) ||
                         (method is "acceptAll" or "refuseAll" or "refuseBatch" &&
                         !mine.Applicants.SequenceEqual(cache.Social(self)!.Applicants)))
@@ -144,6 +151,8 @@ public sealed class FriendService(AccountStore accounts, SocialOwnerCache cache,
                 // queued notices after releasing every owner key, including on that failure path.
                 foreach (var push in notices) await PushAsync(push.Role, push.Method, self.ToString());
                 foreach (var push in notices.Where(p => p.Method == "onFriendAccept")) { NotifyRelation(push.Role); NotifyRelation(self); }
+                foreach (var push in notices.Where(p => p.Method == "onFriendApply"))
+                    foreach (var handler in Applied) handler(push.Role, self);
             }
         }
     }

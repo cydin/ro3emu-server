@@ -393,6 +393,9 @@ public sealed partial class DungeonService(GameData data, DungeonCatalog catalog
         if (s.SceneLoading) return ErrorCodes.SwitchingScenes;
         if (s.Dead) return ErrorCodes.FeatureUnavailable;
         if (s.InstanceId != 0 && !(continuation && s.DungeonAttempt is { Settled: true })) return ErrorCodes.DungeonBusy;
+        // A bot in the party (Ro3Emu:SoloWorld:Companions) has no quests of its own that could open a dungeon: it follows a
+        // leader who meets the conditions (ours, not the original's: inferred).
+        if (s.IsBot) return 0;
         if (!_functions.ConditionMet(s, GameData.Int(plan.Config, "_iDungoenLockCondition"))
             || !_functions.ConditionMet(s, GameData.Int(plan.Config, "_iDungeonConditionConfig"))) return ErrorCodes.FeatureUnavailable;
         if (GameData.Int(plan.Config, "_iGamePlayType") == 24 && !JourneyCanEnter(s, plan.SceneEntry))
@@ -945,6 +948,9 @@ public sealed partial class DungeonService(GameData data, DungeonCatalog catalog
     private static int PartyRevivesLeft(Attempt a) => a.Plan.Boss is { } boss
         ? Math.Max(0, (int)new TenGameplayBossConfig(boss).OriginalReviveNum) + BlessingRevives(a) - a.RevivesUsed.Values.Sum() : 0;
     private const int NoRevive = 2; // Lua_GameDefine enum_ReviveTriggerType.NoRevive
+
+    /// <summary>Whether a revive of this player would take one of the counts the whole party shares.</summary>
+    internal static bool SharesRevives(GameSession s) => Active(s) is { } a && PartyRevives(a);
 
     /// <summary>All resurrection sources obey the active dungeon's click-revive allowance, as ReviveAsync reads it, or in
     /// a NoRevive boss room the party's count.</summary>

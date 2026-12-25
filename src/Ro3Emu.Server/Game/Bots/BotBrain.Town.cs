@@ -73,7 +73,8 @@ internal sealed partial class BotBrain
     /// <summary>A walk ended: a farmer looks again at once, a town bot stays at its place, any other bot waits.</summary>
     private void Arrived(GameSession bot, BotMind mind, TimeSpan now)
     {
-        if (Farms(bot)) Wait(mind, now, 0, 1);
+        if (mind.Companion != null) Wait(mind, now, 0, 0); // its next turn decides
+        else if (Farms(bot)) Wait(mind, now, 0, 1);
         else if (Town(bot) is { } town && mind.Place >= 0 && mind.Place < town.Places.Count) StayAt(bot, mind, town, now);
         else Wait(mind, now, 3, 15);
     }

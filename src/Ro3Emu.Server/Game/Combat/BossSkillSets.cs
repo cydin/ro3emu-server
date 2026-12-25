@@ -91,6 +91,28 @@ public sealed class BossSkillBook
     }
 }
 
+/// <summary>The area of a boss's cast in flight: hit i comes <see cref="HitDelayMs"/> after <paramref name="StartMs"/>.</summary>
+internal sealed record BossMark(BossSkill Skill, long Serial, Romsg.Vec3 Origin, Romsg.Vec3 Center, float Face, long StartMs, int ChantMs)
+{
+    /// <summary>A ringed area warns each wave on its own ring: only the wave this close ahead is stepped out of.</summary>
+    private const int NextWaveMs = 1500;
+
+    internal int HitDelayMs(int hit) => Math.Max(0, Skill.HitMs[hit] + ChantMs - Skill.ChantMs);
+
+    /// <summary>Whether a hit still to come lands on (x, z).</summary>
+    internal bool Threatens(float x, float z, long nowMs)
+    {
+        if (!Skill.HitsPlayers || Skill.Area == BossSkillArea.Target) return false;
+        for (int i = 0; i < Skill.HitMs.Length; i++)
+        {
+            long left = StartMs + HitDelayMs(i) - nowMs;
+            if (left < 0 || Skill.HitRings != null && left > NextWaveMs) continue;
+            if (CombatEffectsService.InBossArea(Skill, Origin, Center, Face, x, z, i)) return true;
+        }
+        return false;
+    }
+}
+
 /// <summary>A live boss's scheduler state (MonsterService.BossSkills): cooldowns, phase, the cast in flight, summons.</summary>
 public sealed class BossSkillRuntime(BossSkillBook book)
 {
@@ -108,6 +130,8 @@ public sealed class BossSkillRuntime(BossSkillBook book)
     public long ActiveSession { get; set; }
     public int ActiveSkill { get; set; }
     public long ActiveEndMs { get; set; }
+    /// <summary>Where the cast in flight lands, as the client's warning shows it: what a bot steps out of (BotBrain.Evade).</summary>
+    internal BossMark? Marked { get; set; }
     public List<Maps.MonsterUnit> Summons { get; } = [];
     /// <summary>The ground objects its skills placed (<see cref="BossSkill.GroundNpc"/>), removed with the boss.</summary>
     internal List<MvpFieldUnit> Grounds { get; } = [];
