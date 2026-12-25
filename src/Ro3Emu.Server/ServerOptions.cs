@@ -551,6 +551,12 @@ public sealed class SoloWorldOptions
     /// <summary>What the bots' stalls sell, and nothing else. Unset: what a bot carries and goods of the game's system stalls.</summary>
     public StallGood[]? StallGoods { get; set; }
 
+    /// <summary>
+    /// What a bot's stall asks, in percent of the highest price a player may ask for the item (100 to 10000). Above 100 no
+    /// player can buy from a bot and sell on at a profit in a stall or the trading house, and players' own stalls are always cheaper.
+    /// </summary>
+    public int StallPricePercent { get; set; } = 200;
+
     /// <summary>How bots answer real players (Ro3Emu:SoloWorld:Companions).</summary>
     public CompanionOptions Companions { get; set; } = new();
 
@@ -568,12 +574,14 @@ public sealed class SoloWorldOptions
                 $"Ro3Emu:SoloWorld:StallNames takes names of 1 to {maxStallName} characters.");
         if (StallGoods?.Any(g => g.Item <= 0 || g.Count is < 1 or > 9999) == true)
             throw new ArgumentOutOfRangeException(argument, "Ro3Emu:SoloWorld:StallGoods takes an Item id and a Count from 1 to 9999.");
+        if (StallPricePercent is < 100 or > 10000)
+            throw new ArgumentOutOfRangeException(argument, StallPricePercent, "Ro3Emu:SoloWorld:StallPricePercent must be from 100 to 10000.");
         if (FarmMaxLevel is < 0 or > 999)
             throw new ArgumentOutOfRangeException(argument, FarmMaxLevel, "Ro3Emu:SoloWorld:FarmMaxLevel must be from 0 to 999.");
     }
 }
 
-/// <summary>One kind of goods in the bots' stalls (Ro3Emu:SoloWorld:StallGoods); the price is one the seller's window offers.</summary>
+/// <summary>One kind of goods in the bots' stalls (Ro3Emu:SoloWorld:StallGoods); the price is <see cref="SoloWorldOptions.StallPricePercent"/>.</summary>
 public sealed class StallGood
 {
     /// <summary>The item id (ItemConfig); it must be one players may sell in a stall (TradeConfig).</summary>

@@ -121,7 +121,7 @@ public sealed partial class StallsService
         if (_trade.TransactionItemError(s, item) is var error and not 0) return error;
         if (SaleConfig(item.Entry) is not { } config) return ErrorCodes.NotForSale;
         if (put.Itemnum <= 0 || put.Itemnum > item.Stack || put.Itemnum > GameData.Int(config, "_iShelveLimit")) return ErrorCodes.StallQuantity;
-        if (!ValidPrice(config, put.Price, put.Pricetype)) return ErrorCodes.TradePrice;
+        if (!(s.IsBot ? BotPrice(config, put.Price, put.Pricetype) : ValidPrice(config, put.Price, put.Pricetype))) return ErrorCodes.TradePrice;
         var escrow = item.Clone();
         escrow.Stack = (int)put.Itemnum;
         row.Stock.Add(new StallItem { Id = row.NextItemId++, Item = escrow, Price = put.Price, Currency = put.Pricetype });

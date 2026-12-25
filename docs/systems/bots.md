@@ -65,12 +65,13 @@ alive; the way out revives it) and goes back to where it joined.
 
 `Ro3Emu:SoloWorld:Stalls` bots (default 8, 0 turns it off) keep a stall in the towns that allow one (`StallsMapID`:
 Prontera). Opening, fee, tax, sale and mail are the ordinary stall's ([trade and stalls](trade-stalls.md)). A bot sells what
-it carries; up to six kinds are filled up from the list of the game's own system stalls (`StallSystemItem`), at a price the
-client's window offers. Those goods and a missing fee are created for it, and what players pay goes to the bot: this
+it carries; up to six kinds are filled up from the list of the game's own system stalls (`StallSystemItem`). It asks
+`StallPricePercent` (default 200) of the highest price a player may ask for the item, so bots undercut nobody and their goods
+cannot be sold on at a profit in a stall or the trading house. Those goods and a missing fee are created for it, and what players pay goes to the bot: this
 changes the realm's economy.
 
 `StallNames` (one is picked for each stall, at most `StallNameMaxLength` characters, 24) and `StallGoods` choose the names
-and goods; then a bot sells only those. The price stays within what the game allows for the item. An item players cannot sell
+and goods; then a bot sells only those. An item players cannot sell
 in a stall is left out, with a warning at the start. The GM command `!finditem` and the panel's item search show the ids.
 
 ```json
@@ -78,6 +79,7 @@ in a stall is left out, with a warning at the start. The GM command `!finditem` 
   "SoloWorld": {
     "Bots": 100,
     "Stalls": 5,
+    "StallPricePercent": 200,
     "StallNames": ["Acid Shop", "Cheap potions"],
     "StallGoods": [{ "Item": 12345, "Count": 20 }, { "Item": 23456, "Count": 5 }]
   }
@@ -98,5 +100,5 @@ A stall already open keeps its name and goods until it is sold out or its seven 
 
 `Ro3Emu__SoloWorld__Companions__AcceptParty`, `__AcceptGuild`, `__AcceptFriends` and
 `__JoinSearches`, all `true` by default, and
-`Ro3Emu__SoloWorld__Stalls`, `__StallNames__0` and `__StallGoods__0__Item`. They do nothing
+`Ro3Emu__SoloWorld__Stalls`, `__StallPricePercent`, `__StallNames__0` and `__StallGoods__0__Item`. They do nothing
 while `Ro3Emu__SoloWorld__Bots` is 0.

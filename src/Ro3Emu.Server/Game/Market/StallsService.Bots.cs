@@ -42,24 +42,31 @@ public sealed partial class StallsService
         return needs;
     }
 
-    /// <summary>33401 with what the bag holds, each at one of the prices the seller's window offers, of the realm's
+    /// <summary>33401 with what the bag holds, each at <paramref name="pricePercent"/> of a player's highest price, of the realm's
     /// <paramref name="own"/> goods only if it names any; null: nothing to sell.</summary>
-    internal PlayerStartStallsReq? BotOpening(GameSession s, string title, StallGood[]? own)
+    internal PlayerStartStallsReq? BotOpening(GameSession s, string title, StallGood[]? own, int pricePercent)
     {
         var counts = own is { Length: > 0 } ? own.GroupBy(g => g.Item).ToDictionary(g => g.Key, g => (long)g.Max(x => x.Count)) : null;
         var request = new PlayerStartStallsReq { StallsTitle = title };
         foreach (var item in Offers(s).Where(i => counts?.ContainsKey(i.Entry) != false).Take(MaxGrid(s)))
         {
             if (SaleConfig(item.Entry) is not { } config) continue;
-            var (min, max) = Range(config);
-            long price = (new TradeConfig(config).BasePrice * Random.Shared.Next(min, max + 1) + 5) / 10;
+            long price = HighestPrice(config) * pricePercent / 100;
             int currency = (int)new TradeConfig(config).Money;
-            if (price > int.MaxValue || !ValidPrice(config, (int)price, currency)) continue;
+            if (!BotPrice(config, price, currency)) continue;
             request.Itembase.Add(new StallsPutItem
             { Itemid = item.Guid, Itemnum = Math.Min(Math.Min(item.Stack, counts?[item.Entry] ?? item.Stack), new TradeConfig(config).ShelveLimit), Price = (int)price, Pricetype = currency });
         }
         return request.Itembase.Count > 0 ? request : null;
     }
+
+    /// <summary>The top of the band a player may ask (Range).</summary>
+    private static long HighestPrice(System.Text.Json.JsonElement config) => (new TradeConfig(config).BasePrice * Range(config).Max + 5) / 10;
+
+    /// <summary>A bot may ask more than the band allows a player, never less than its top (Ro3Emu:SoloWorld:StallPricePercent,
+    /// inferred): its goods are created, and must not undercut anyone. The game's limit for any price still holds.</summary>
+    private bool BotPrice(System.Text.Json.JsonElement config, long price, int currency) => price > 0 && price >= HighestPrice(config)
+        && price <= Math.Min(int.MaxValue, PublicParams.Of(_data).TradeLimitPrice ?? 999999999) && currency == new TradeConfig(config).Money;
 
     /// <summary>Whether players may put the item into a stall at all now (TradeConfig: tradeable, in season, a shelf limit).</summary>
     internal bool Shelves(int entry) => SaleConfig(entry) is { } config && new TradeConfig(config).ShelveLimit > 0;

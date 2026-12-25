@@ -326,7 +326,7 @@ public sealed class SoloWorldPartyTests : IAsyncLifetime
         var stall = await _server.OnLoopAsync(StallAsync);
         var offer = Assert.Single(stall!.Stock);
         Assert.Equal(Potion, offer.Item.Entry);
-        Assert.InRange(offer.Price, 90, 110);
+        Assert.Equal(220, offer.Price); // twice the 110 a player may ask at most
 
         var buyer = _server.Session(player);
         await Loop(() => _server.Service<CharacterService>().AddItemAsync(buyer, 2, 1000));
@@ -342,6 +342,7 @@ public sealed class SoloWorldPartyTests : IAsyncLifetime
         await StartAsync(o =>
         {
             o.SoloWorld.Stalls = 1;
+            o.SoloWorld.StallPricePercent = 500;
             o.SoloWorld.StallNames = ["Acid Shop"];
             o.SoloWorld.StallGoods = [new() { Item = Potion, Count = 7 }, new() { Item = 987654321 }];
         });
@@ -351,7 +352,7 @@ public sealed class SoloWorldPartyTests : IAsyncLifetime
         var stall = await _server.OnLoopAsync(() => _server.Service<MarketStore>().ReadCurrentAsync<StallsService.StallRow>("stall", $"p:{bot.Role!.Id}"));
         Assert.Equal("Acid Shop", stall!.Title);
         var offer = Assert.Single(stall.Stock);
-        Assert.Equal((Potion, 7L), (offer.Item.Entry, offer.Item.Stack));
+        Assert.Equal((Potion, 7L, 550), (offer.Item.Entry, offer.Item.Stack, offer.Price));
     }
 
     /// <summary>
