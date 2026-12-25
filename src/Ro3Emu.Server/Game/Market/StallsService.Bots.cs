@@ -32,7 +32,7 @@ public sealed partial class StallsService
                 if (good.Count - Offers(s).Where(i => i.Entry == good.Item).Sum(i => i.Stack) is > 0 and var missing) needs.Add((good.Item, (int)missing));
             return needs;
         }
-        var carried = Offers(s).Select(i => i.Entry).ToHashSet();
+        var carried = Goods(s).Select(i => i.Entry).ToHashSet();
         var goods = StallSystemItem.All(_data).Where(r => SystemItemAvailable(r.Row) && SaleConfig((int)r.ItemId) != null && !carried.Contains((int)r.ItemId))
             .Select(r => (int)r.ItemId).Distinct().ToArray();
         Random.Shared.Shuffle(goods);
@@ -48,7 +48,7 @@ public sealed partial class StallsService
     {
         var counts = own is { Length: > 0 } ? own.GroupBy(g => g.Item).ToDictionary(g => g.Key, g => (long)g.Max(x => x.Count)) : null;
         var request = new PlayerStartStallsReq { StallsTitle = title };
-        foreach (var item in Offers(s).Where(i => counts?.ContainsKey(i.Entry) != false).Take(MaxGrid(s)))
+        foreach (var item in (counts == null ? Goods(s) : Offers(s).Where(i => counts.ContainsKey(i.Entry))).Take(MaxGrid(s)))
         {
             if (SaleConfig(item.Entry) is not { } config) continue;
             long price = HighestPrice(config) * pricePercent / 100;
@@ -70,6 +70,10 @@ public sealed partial class StallsService
 
     /// <summary>Whether players may put the item into a stall at all now (TradeConfig: tradeable, in season, a shelf limit).</summary>
     internal bool Shelves(int entry) => SaleConfig(entry) is { } config && new TradeConfig(config).ShelveLimit > 0;
+
+    /// <summary>What it sells of its own accord: no equipment, which was given to it to wear.</summary>
+    private IEnumerable<Accounts.InvItem> Goods(GameSession s) =>
+        Offers(s).Where(i => ItemConfig.Get(_data, i.Entry)?.Type != CharacterService.ItemTypeEquip);
 
     private IEnumerable<Accounts.InvItem> Offers(GameSession s) =>
         s.Items.Where(i => i.Stack > 0 && SaleConfig(i.Entry) is { } config && new TradeConfig(config).ShelveLimit > 0 && _trade.TransactionItemError(s, i) == 0);

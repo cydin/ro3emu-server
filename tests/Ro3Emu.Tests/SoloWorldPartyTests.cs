@@ -18,6 +18,7 @@ public sealed class SoloWorldPartyTests : IAsyncLifetime
     private const long Cave = 4000201, Field = 10112;
     private const long Lair = 4000301;
     private const int LairMulti = 9601, MatchEntry = 100, Potion = 1000000;
+    private const int PlainArmour = 2990010, GoodArmour = 2990020, LaterArmour = 2990030, PlainRing = 2990040, GoodRing = 2990050, Dress = 40990001, Hat = 10990001;
     private const int HealGroup = 986, BlessGroup = 987, ReviveGroup = 988, HandHealGroup = 989, Blessed = 98701;
     private const int GridSize = 256;
     private static readonly TimeSpan Wait = TimeSpan.FromSeconds(30);
@@ -65,9 +66,85 @@ public sealed class SoloWorldPartyTests : IAsyncLifetime
         await _server.UntilAsync(() => Apart(captain, bot) < 6, "the bot stands beside its captain", Wait);
 
         await player.SendGameAsync(TeamService.TeamLeave, new LeaveTeamReq());
-        // The lead falls to the bot, alone: without a real player it leaves after two minutes. Kicked here instead.
-        await Loop(() => _server.Service<TeamService>().LeaveAsync(bot));
+        // Only the bot is left in the party: it leaves too.
         await _server.UntilAsync(() => bot.SceneEntry == SyntheticData.Town && !bot.SceneLoading, "the bot went home", Wait);
+        Assert.Equal(0, await Read(() => bot.WorldState.UnitTeamId));
+    }
+
+    /// <summary>Far away on the same map: it runs all the way. Its place is read at every tick; a jump would show.</summary>
+    [Fact]
+    public async Task ABotRunsAfterItsCaptainRatherThanTeleport()
+    {
+        var (player, captain, bot) = await PartyAsync();
+        await using var _ = player;
+        await _server.UntilAsync(() => Apart(captain, bot) < 5, "side by side", Wait);
+        float farthest = 0;
+        var (x, z) = await Read(() => (bot.Position.X, bot.Position.Z));
+        await Loop(() => Place(captain, x > 128 ? x - 70 : x + 70, z));
+        await _server.UntilAsync(() =>
+        {
+            farthest = Math.Max(farthest, MathF.Abs(bot.Position.X - x) + MathF.Abs(bot.Position.Z - z));
+            (x, z) = (bot.Position.X, bot.Position.Z);
+            return Apart(captain, bot) < 6;
+        }, "it ran there", TimeSpan.FromSeconds(50));
+        Assert.True(farthest < 10, $"it jumped {farthest} m");
+    }
+
+    /// <summary>The captain leaves the map: the bot first goes to where he did.</summary>
+    [Fact]
+    public async Task ABotTakesTheWayItsCaptainTook()
+    {
+        var (player, captain, bot) = await PartyAsync();
+        await using var _ = player;
+        await _server.UntilAsync(() => Apart(captain, bot) < 5, "side by side", Wait);
+        var (x, z) = await Read(() => (captain.Position.X > 128 ? captain.Position.X - 15 : captain.Position.X + 15, captain.Position.Z));
+        await Loop(() => Place(captain, x, z));
+        await PassAsync(TimeSpan.FromMilliseconds(400)); // it sees him there
+        float nearest = float.MaxValue;
+        var move = MoveAsync(player, captain, Field, 40, 40);
+        await _server.UntilAsync(() =>
+        {
+            if (bot.SceneEntry == SyntheticData.Town) nearest = MathF.Min(nearest, MathF.Abs(bot.Position.X - x) + MathF.Abs(bot.Position.Z - z));
+            return bot.WorldScene == captain.WorldScene && !bot.SceneLoading && bot.SceneEntry == Field;
+        }, "it followed", Wait);
+        await move;
+        Assert.True(nearest < 5, $"it left {nearest} m from where the captain did");
+    }
+
+    /// <summary>A bot's outfit suits its level, is upgraded, and is not done twice; the costume share takes it on and off.</summary>
+    [Fact]
+    public async Task ABotIsDressedAndArmedForItsLevel()
+    {
+        await StartAsync(o => o.SoloWorld.Costumes = 1);
+        var bot = await BotAsync();
+        var seeder = _server.Service<BotSeeder>();
+        await Loop(async () =>
+        {
+            var character = _server.Service<CharacterService>();
+            await character.SetLevelAsync(bot, 60, 1);
+            await character.AddItemAsync(bot, PlainRing, 2);
+            foreach (var ring in bot.Items.Where(i => i.Entry == PlainRing).ToArray())
+            {
+                await _server.Service<AppraisalService>().AppraiseGrantedAsync(bot, ring);
+                await character.EquipAsync(bot, new EquipItemOprReq { ItemGUID = ring.Guid });
+            }
+            Assert.Equal(2, bot.Items.Count(i => i.Grid > 0));
+            await seeder.OutfitAsync(bot, 0);
+        });
+        var worn = await Read(() => bot.Items.Where(i => i.Grid > 0).Select(i => (i.Entry, CharacterService.IsAppraised(i))).ToArray());
+        Assert.Equal([(GoodArmour, true), (GoodRing, true), (GoodRing, true)], worn.OrderBy(w => w.Entry)); // not the plain ones, nor the one of level 70
+        int grid = await Read(() => bot.Items.Single(i => i.Entry == GoodArmour).Grid);
+        var before = await Read(() => bot.Profile.EquipLevels);
+        Assert.InRange(before.Refine[grid], 5, 7);
+        Assert.InRange(before.Strength[grid], 7, 10);
+        Assert.Contains(await Read(() => bot.Profile.Wardrobe!.CurUseAppearances.Values.ToArray()), id => id is Dress or Hat);
+
+        int items = await Read(() => bot.Items.Count);
+        await Loop(() => seeder.OutfitAsync(bot, 0));
+        Assert.Same(before, await Read(() => bot.Profile.EquipLevels));
+        Assert.Equal(items, await Read(() => bot.Items.Count));
+        await Loop(async () => { _server.Service<Microsoft.Extensions.Options.IOptions<Ro3Emu.Server.ServerOptions>>().Value.SoloWorld.Costumes = 0; await seeder.OutfitAsync(bot, 0); });
+        Assert.DoesNotContain(await Read(() => bot.Profile.Wardrobe!.CurUseAppearances.Values.ToArray()), id => id is Dress or Hat);
     }
 
     [Fact]
@@ -602,6 +679,7 @@ public sealed class SoloWorldPartyTests : IAsyncLifetime
             {"{{{Potion}}}":{"_iID":{{{Potion}}},"_iTrade":2,"_iTradeType":0,"_iBasePrice":100,"_iMoney":2,"_iShelveLimit":10,"_iBuyLimit":10,"_kStableRange":[9,11]}}
             """);
         Write(root, "StallSystemItem", $$$"""{"1":{"_iID":1,"_iItemID":{{{Potion}}},"_kPrice":[2,100],"_iTakeFirst":[1,5],"_iBuyLimit":5} }""");
+        PrepareOutfits(root);
         File.WriteAllText(Path.Combine(root, "sceneeditor", "synthetic_cave.json"), $$$"""
             {"m_kBornPoints":[{"isDefault":true,"position":{"x":60,"y":0,"z":60},"direction":0}],
              "m_kResurrectionPointList":[{"position":{"x":60,"y":0,"z":60},"direction":0}],
@@ -628,6 +706,23 @@ public sealed class SoloWorldPartyTests : IAsyncLifetime
         Write(root, "BuffConfig", $$$"""{"{{{Blessed}}}":{"_iID":{{{Blessed}}},"_iBuffID":987,"_iType":1}}""");
         Directory.CreateDirectory(Path.Combine(root, "nav"));
         File.WriteAllBytes(Path.Combine(root, "nav", "flat_dynamicmapdata.bytes"), FlatGrid());
+    }
+
+    /// <summary>Three suits of armour and two rings (grid levels up to 10, one more per six base levels), a dress and a hat; invented rows.</summary>
+    private static void PrepareOutfits(string root)
+    {
+        var items = System.Text.Json.Nodes.JsonNode.Parse(File.ReadAllText(Path.Combine(root, "config", "ItemConfig.json")))!;
+        foreach (var (id, level, quality, part) in new[] { (PlainArmour, 50, 2, 4), (GoodArmour, 50, 5, 4), (LaterArmour, 70, 5, 4), (PlainRing, 10, 2, 7), (GoodRing, 50, 5, 7) })
+            items[id.ToString(System.Globalization.CultureInfo.InvariantCulture)] = System.Text.Json.Nodes.JsonNode.Parse($$$"""
+                {"_iID":{{{id}}},"_iType":5,"_iBagTab":2,"_iStackLimit":1,"_iQuality":{{{quality}}},"_iLevelNeed":{{{level}}},"_iEquipPart":{{{part}}},"_iEquipId":2990000}
+                """);
+        Write(root, "ItemConfig", items.ToJsonString());
+        Write(root, "EquipConfig", """{"2990000":{"_iID":2990000,"_iIfAppraise":1,"_kBasicAttribute":[[103,10,20]]}}""");
+        foreach (var (table, field) in new[] { ("StrengthenTable", "_iStrengthenInterval"), ("RefiningTable", "_iRefiningInterval") })
+            Write(root, table, "{" + string.Join(",", from grid in Enumerable.Range(1, 8)
+                                                      from level in Enumerable.Range(1, 12)
+                                                      select $$"""  "{{grid * 100 + level}}":{"_iID":{{grid * 100 + level}},"_iEquipType":{{grid}},"{{field}}":{{level}},"_iLev":{{level * 6}}}""") + "}");
+        Write(root, "WardRobeConfig", $$$"""{"{{{Dress}}}":{"_iID":{{{Dress}}},"_iType":4},"{{{Hat}}}":{"_iID":{{{Hat}}},"_iType":1}}""");
     }
 
     /// <summary>A nav grid (NavGrid) of one block, every cell walkable at height 0.</summary>

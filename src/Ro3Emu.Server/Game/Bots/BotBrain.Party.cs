@@ -13,9 +13,11 @@ namespace Ro3Emu.Server.Game.Bots;
 internal sealed partial class BotBrain
 {
     /// <summary>It stands this close to its captain, starts after him beyond <see cref="Loose"/>, breaks off a fight beyond
-    /// <see cref="Leash"/> and is put beside him beyond <see cref="Lost"/>.</summary>
+    /// <see cref="Leash"/>. It runs after him however far he is, and is put near him only once it got nowhere for
+    /// <see cref="Stuck"/>, or is still beyond <see cref="Lost"/> after <see cref="Hopeless"/>; in a room sooner.</summary>
     private const float Near = 2.5f, Loose = 5f, Leash = 20f, Lost = 45f;
-    private static readonly TimeSpan Alone = TimeSpan.FromMinutes(2), Stuck = TimeSpan.FromSeconds(12), Patience = TimeSpan.FromSeconds(25), Again = TimeSpan.FromSeconds(5);
+    private static readonly TimeSpan Alone = TimeSpan.FromMinutes(2), Stuck = TimeSpan.FromSeconds(12), Hopeless = TimeSpan.FromSeconds(60),
+        WalkOff = TimeSpan.FromSeconds(20), Patience = TimeSpan.FromSeconds(25), Again = TimeSpan.FromSeconds(5);
     private static readonly TimeSpan BookLife = TimeSpan.FromSeconds(30);
 
     /// <summary>The bots' parties, by bot: copied from TeamService on the world's loop at each change, so that a map's loop never
@@ -53,14 +55,16 @@ internal sealed partial class BotBrain
         var c = mind.Companion ??= Enlist(bot, mind, now);
         if (bot.WorldState.UnitTeamId == 0) { Part(bot, mind, c, now); return; }
         if (bot.Role is not { } role || !_parties.TryGetValue(role.Id, out var party)) return;
-        if (Captain(party) is not { } captain) { Orphaned(bot, c, now); return; }
+        if (Captain(party) is not { } captain) { Orphaned(bot, c, party, now); return; }
         c.AloneSince = null;
         if (RunOver(bot, c, now)) return;
         if (bot.Dead && (bot.InstanceId == 0 || captain.InstanceId == bot.InstanceId || captain.SceneLoading)) { Down(bot, mind, c, party.Members, now); return; }
         if (!bot.Dead) c.DownSince = null;
         if (mind.State == BotMind.Phase.Reviving) Stand(mind);
-        if (captain.SceneLoading) { if (mind.State == BotMind.Phase.Walking) StopHere(bot, mind); return; }
+        if (captain.SceneLoading) { if (!WalksOff(bot, mind, c, now) && mind.State == BotMind.Phase.Walking) StopHere(bot, mind); return; }
         if (captain.WorldScene != bot.WorldScene) { GoAfter(bot, mind, c, captain, now); return; }
+        c.Seen = (bot.WorldScene, captain.Position.X, captain.Position.Z);
+        c.WalkOffUntil = null;
         if (party.Leader == role.Id) HandOver(bot, c, captain, now);
         BesideCaptain(bot, mind, c, captain, party.Members, now);
     }
@@ -142,11 +146,13 @@ internal sealed partial class BotBrain
         return present;
     }
 
-    /// <summary>No real player online: he may come back, then the bot leaves.</summary>
-    private void Orphaned(GameSession bot, BotCompanion c, TimeSpan now)
+    /// <summary>No real player online: he may come back within <see cref="Alone"/>, then the bot leaves. One who left the party
+    /// does not: only bots are in it, and each goes after a few seconds.</summary>
+    private void Orphaned(GameSession bot, BotCompanion c, Party party, TimeSpan now)
     {
         c.AloneSince ??= now;
-        if (now - c.AloneSince < Alone || now < c.NextRequest) return;
+        bool deserted = party.Members.All(id => services.Sessions.ByRole(id) is { IsBot: true });
+        if (now - c.AloneSince < (deserted ? TimeSpan.FromSeconds(3 + Mix(bot, 0x2A65C1D3) / 20.0) : Alone) || now < c.NextRequest) return;
         c.NextRequest = now + Again;
         Send(bot, TeamService.TeamLeave, new LeaveTeamReq { Guid = bot.Role?.Id ?? 0 });
     }
@@ -197,15 +203,45 @@ internal sealed partial class BotBrain
     /// its ready check.</summary>
     private void GoAfter(GameSession bot, BotMind mind, BotCompanion c, GameSession captain, TimeSpan now)
     {
-        if (mind.State == BotMind.Phase.Walking) StopHere(bot, mind);
         mind.Target = null;
         c.LastNear = now;
+        c.Moved = null;
+        var at = captain.Position;
+        if (c.Arrival?.World != captain.WorldScene) c.Arrival = (captain.WorldScene, new MapPoint(at.X, at.Y, at.Z, captain.Face));
+        if (bot.InstanceId == 0 && captain.InstanceId == 0 && WalksOff(bot, mind, c, now)) return;
+        if (mind.State == BotMind.Phase.Walking) StopHere(bot, mind);
         if (now < c.NextRequest) return;
         if (bot.InstanceId != 0) { LeaveRoom(bot, mind, c, now); return; }
-        if (captain.InstanceId != 0 || captain.Dead || CombatService.Airborne(captain)) return;
-        var at = captain.Position;
-        Travel(bot, c, captain.SceneEntry, new MapPoint(at.X, at.Y, at.Z, captain.Face), captain.LineNumber, now);
+        if (captain.InstanceId != 0 || captain.Dead || CombatService.Airborne(captain) || c.Arrival is not { } arrival) return;
+        // By the way he took it comes in where he did; called from elsewhere, some steps off. It walks the rest.
+        bool sameWay = c.Seen?.World == bot.WorldScene;
+        Travel(bot, c, captain.SceneEntry, Around(bot, captain.SceneEntry, arrival.At, sameWay ? 2f : Aside), captain.LineNumber, now);
     }
+
+    /// <summary>Its captain left this map: it first goes to where he did, as one takes the same portal. False once it is there,
+    /// or cannot get there in time.</summary>
+    private bool WalksOff(GameSession bot, BotMind mind, BotCompanion c, TimeSpan now)
+    {
+        if (c.Seen is not { } seen || seen.World != bot.WorldScene) return false;
+        c.WalkOffUntil ??= now + WalkOff;
+        if (now >= c.WalkOffUntil || Distance(bot.Position.X, bot.Position.Z, seen.X, seen.Z) <= Near) return false;
+        GoTo(bot, mind, c, seen.X, seen.Z, 1f, now);
+        return true;
+    }
+
+    /// <summary>A place <paramref name="distance"/> m from (at), in the bot's own direction first, with free ground between; else (at).</summary>
+    private MapPoint Around(GameSession bot, long scene, MapPoint at, float distance)
+    {
+        if (worldData.Map(scene) is not { Nav: { } nav } map) return at;
+        for (int turn = 0; turn < 8; turn++)
+        {
+            float angle = MathF.Tau * (Mix(bot, 0x51ED270B) / 100f + turn / 8f);
+            var spot = map.Standable(map.Grounded(at with { X = at.X + MathF.Sin(angle) * distance, Z = at.Z + MathF.Cos(angle) * distance }));
+            if (nav.CanWalk(at.X, at.Y, at.Z, spot.X, spot.Z)) return spot;
+        }
+        return at;
+    }
+    private const float Aside = 14f;
 
     private void LeaveRoom(GameSession bot, BotMind mind, BotCompanion c, TimeSpan now)
     {
@@ -225,23 +261,27 @@ internal sealed partial class BotBrain
 
     // ---- keeping up ----
 
-    /// <summary>Too far from the captain to do anything else: it runs after him, or is put beside him when it lost him.</summary>
+    /// <summary>Too far from the captain to do anything else: it runs after him; only when it is stuck or far behind for
+    /// long is it put some steps from him, and walks up.</summary>
     private bool CatchUp(GameSession bot, BotMind mind, BotCompanion c, GameSession captain, TimeSpan now)
     {
         float d = Distance(bot.Position.X, bot.Position.Z, captain.Position.X, captain.Position.Z);
-        if (d <= Leash) { c.LastNear = now; return false; }
-        if (d <= Lost && Casting(bot)) return false; // the heal or the resurrection first
+        if (d <= Leash) { c.LastNear = now; c.Moved = null; return false; }
+        if (Casting(bot)) return false; // the heal or the resurrection first
         mind.Target = null;
-        if ((d > Lost || now - c.LastNear > Stuck) && !CombatService.Airborne(captain))
+        if (c.Moved is not { } moved || Distance(bot.Position.X, bot.Position.Z, moved.X, moved.Z) > 2f) c.Moved = moved = (bot.Position.X, bot.Position.Z, now);
+        double hurry = bot.InstanceId != 0 ? 4 : 1; // a room's next part can be out of reach on foot
+        if ((now - moved.At > Stuck / hurry || d > Lost && now - c.LastNear > Hopeless / hurry) && !CombatService.Airborne(captain))
         {
             c.LastNear = now;
+            c.Moved = null;
             StopHere(bot, mind);
             var at = captain.Position;
-            var beside = worldData.Map(bot.SceneEntry)?.Standable(new MapPoint(at.X, at.Y, at.Z, captain.Face)) ?? new MapPoint(at.X, at.Y, at.Z, captain.Face);
+            var beside = Around(bot, bot.SceneEntry, new MapPoint(at.X, at.Y, at.Z, captain.Face), Aside);
             loop.PostOwned(bot, () => services.Scenes.TeleportInMapAsync(bot, beside), "bot catch up");
             return true;
         }
-        GoTo(bot, mind, c, captain.Position.X, captain.Position.Z, 4f, now);
+        GoTo(bot, mind, c, captain.Position.X, captain.Position.Z, Math.Max(4f, d / 5), now);
         return true;
     }
 
@@ -282,6 +322,7 @@ internal sealed partial class BotBrain
         bool heading = c.Goal is { } goal && Distance(goal.X, goal.Z, x, z) <= slack;
         if (mind.State == BotMind.Phase.Walking && heading && !Dangerous(bot, x, z)) { Step(bot, mind, now); return; }
         if (mind.State == BotMind.Phase.Planning && now < mind.Until) return;
+        if (mind.State == BotMind.Phase.Waiting && now < mind.Until && heading) return; // no way there was found just now
         if (Dangerous(bot, x, z)) { StopHere(bot, mind); return; } // it waits outside until the hit has landed
         c.Goal = (x, z);
         if (!Straight(bot, mind, x, z, now)) StartPathTo(bot, mind, now, x, z);

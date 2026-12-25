@@ -557,6 +557,15 @@ public sealed class SoloWorldOptions
     /// </summary>
     public int StallPricePercent { get; set; } = 200;
 
+    /// <summary>
+    /// Bots wear the best gear a careful player of their level has (up to quality 5, strengthened and refined), looked over
+    /// at every login, so bots made earlier get it too. Off: only what a new bot starts with. (inferred)
+    /// </summary>
+    public bool StrongGear { get; set; } = true;
+
+    /// <summary>The share of bots (0 to 1) that wear a costume, each its own at random; 0: none. (inferred)</summary>
+    public double Costumes { get; set; } = 0.5;
+
     /// <summary>How bots answer real players (Ro3Emu:SoloWorld:Companions).</summary>
     public CompanionOptions Companions { get; set; } = new();
 
@@ -567,6 +576,8 @@ public sealed class SoloWorldOptions
             throw new ArgumentOutOfRangeException(argument, Bots, "Ro3Emu:SoloWorld:Bots must be from 0 to 5000.");
         if (FieldShare is not (>= 0 and <= 1))
             throw new ArgumentOutOfRangeException(argument, FieldShare, "Ro3Emu:SoloWorld:FieldShare must be from 0 to 1.");
+        if (Costumes is not (>= 0 and <= 1))
+            throw new ArgumentOutOfRangeException(argument, Costumes, "Ro3Emu:SoloWorld:Costumes must be from 0 to 1.");
         if (Stalls is < 0 or > 200)
             throw new ArgumentOutOfRangeException(argument, Stalls, "Ro3Emu:SoloWorld:Stalls must be from 0 to 200.");
         if (StallNames?.FirstOrDefault(n => string.IsNullOrWhiteSpace(n) || n.Length > maxStallName) is { } stallName)

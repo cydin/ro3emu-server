@@ -19,6 +19,13 @@ after a moment with the client's own request, through the same handler.
 | rally (42010), resurrection offer (31012) | 42011, 31009 |
 | map change (70010) | 30005, the map is loaded |
 
+## Gear and looks
+
+`BotSeeder.Outfit` looks a bot over at every login, bots made earlier too. With `Ro3Emu:SoloWorld:StrongGear` (default) it
+wears the best pieces for its level and job: quality 3 below level 20, 4 below 40, then 5; strengthened to 75-100% of what
+its level allows and refined to about +4 to +6 at level 50 and +8 to +10 at 99. `Ro3Emu:SoloWorld:Costumes` (default 0.5)
+is the share of bots that wear a costume, each its own. Bots do not sell their equipment in stalls.
+
 ## Joining players who look for people
 
 `BotBrain.Hiring` sends free bots (no party, on an open map), the closest in level first and a healer among them:
@@ -53,13 +60,16 @@ every 0.3 s, the first of these that applies:
 (`_kAutoAttackAI`), else by its row. A skill that neither strikes nor helps an ally (a stance, a stealth, a teleport) is
 left out. `SkillCastingService.BotMayCast` checks each cast before it is sent. A healer keeps 40% of its SP for the party.
 
-It follows to another open map or line. A dungeon takes it in by the ready check; `DungeonService.Admission` does not ask a
+It runs after its captain however far he is. It is put some steps from him, and walks up, only when it got nowhere for 12 s
+or is still more than 45 m behind after a minute (a quarter of that in a room). When he leaves the map it first goes to where
+he did (at most 20 s) and comes in where he came in; called from another map it comes in 14 m from him. A dungeon takes it in by the ready check; `DungeonService.Admission` does not ask a
 bot for the quests, level or season conditions its leader has to meet. When the captain leaves the room, so does the bot.
 Dead, it waits 8 s for a resurrection, up to 25 s while a bot nearby can raise it, and then asks for the map's own revive.
 Healers raise real players first, then heal who is below 40% HP, then raise bots. Where the whole party shares a count of
 revives, bots get one only while one is left for every real player.
 
-When the party ends, the bot is kicked, or after two minutes without a real player online, it leaves the dungeon it is in (dead or
+When the captain leaves the party and only bots remain, each leaves it within ten seconds; when he only went offline, after two
+minutes. A bot without a party, kicked or not, leaves the dungeon it is in (dead or
 alive; the way out revives it) and goes back to where it joined.
 
 ## Stalls
@@ -101,5 +111,5 @@ A stall already open keeps its name and goods until it is sold out or its seven 
 
 `Ro3Emu__SoloWorld__Companions__AcceptParty`, `__AcceptGuild`, `__AcceptFriends` and
 `__JoinSearches`, all `true` by default, and
-`Ro3Emu__SoloWorld__Stalls`, `__StallPricePercent`, `__StallNames__0` and `__StallGoods__0__Item`. They do nothing
+`Ro3Emu__SoloWorld__StrongGear`, `__Costumes`, `__Stalls`, `__StallPricePercent`, `__StallNames__0` and `__StallGoods__0__Item`. They do nothing
 while `Ro3Emu__SoloWorld__Bots` is 0.

@@ -1,6 +1,7 @@
 using Romsg;
 using Microsoft.Data.Sqlite;
 using Ro3Emu.Server.Accounts;
+using Ro3Emu.Server.Accounts.Persistence;
 using Ro3Emu.Server.Data;
 
 namespace Ro3Emu.Server.Game;
@@ -17,6 +18,28 @@ public sealed class AppraisalService(GameData data, CharacterService character, 
     /// <summary>After a committed appraisal and its reply: the appraised instances (achievements 302006/302008).
     /// Listeners must not take the character lock synchronously (it is held); they post their work.</summary>
     public SyncHook<GameSession, IReadOnlyList<InvItem>> Appraised { get; } = new("AppraisalService.Appraised");
+
+    /// <summary>Appraises a piece just granted to a solo-world bot, without the client's request (inferred).</summary>
+    internal async Task AppraiseGrantedAsync(GameSession session, InvItem item)
+    {
+        using var _ = await CharacterService.Lock(session);
+        if (CharacterService.IsAppraised(item) || EquipmentAffixes.Config(item.Entry, data) == null) return;
+        var appraised = item.Clone();
+        EquipmentAffixes.Appraise(appraised, data);
+        await roles.CommitAsync(Plan(session, [appraised]), "equipment/appraisal", _ => item.Attrs = appraised.Attrs);
+        await character.ItemsChangedAsync(session, stats: false);
+    }
+
+    private RoleItemPlanBuilder Plan(GameSession session, List<InvItem> appraised)
+    {
+        var after = session.Items.Select(i => i.Clone()).ToList();
+        foreach (var candidate in appraised) after.Single(i => i.Guid == candidate.Guid).Attrs = candidate.Attrs;
+        var tx = roles.NewTransaction();
+        tx.ItemDelta(session.Role!.Id, session.Items, after);
+        tx.WithEconomy(character.FamilyEconomy(session, "cd13a/appraisal-batch", [], [],
+            new { Items = appraised.Select(i => new { i.Guid, i.Entry, i.Attrs }).ToArray() }));
+        return tx;
+    }
 
     /// <summary>
     /// (inferred) Validate the whole distinct, nonempty batch before changing any item; no additional batch cap or
@@ -51,12 +74,7 @@ public sealed class AppraisalService(GameData data, CharacterService character, 
             {
                 EquipmentAffixes.Appraise(item, data);
             }
-            var after = session.Items.Select(i => i.Clone()).ToList();
-            foreach (var candidate in candidates) after.Single(i => i.Guid == candidate.Guid).Attrs = candidate.Attrs;
-            var tx = roles.NewTransaction();
-            tx.ItemDelta(session.Role!.Id, session.Items, after);
-            tx.WithEconomy(character.FamilyEconomy(session, "cd13a/appraisal-batch", [], [],
-                new { Items = candidates.Select(i => new { i.Guid, i.Entry, i.Attrs }).ToArray() }));
+            var tx = Plan(session, candidates);
             try
             {
                 await roles.CommitAsync(tx, "equipment/appraisal", _ =>

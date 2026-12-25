@@ -17,7 +17,7 @@ internal sealed partial class BotBrain(BotDirector director, RoleSessionService 
     private const int Phases = 17;
     private const double TickBudgetMs = 2;
     private const float Roam = 25f, MaxStepSeconds = 1f;
-    private const int MaxPathNodes = 4000, MaxPathsInFlight = 16;
+    private const int MaxPathNodes = 4000, FollowPathNodes = 40000, MaxPathsInFlight = 16;
     private const int Meditate = 10001;
     private static readonly int[] NoviceEmotes = [50001, 50002];
     /// <summary>How long a path search may take before the bot gives up on it (a lost answer must not hold it).</summary>
@@ -191,7 +191,8 @@ internal sealed partial class BotBrain(BotDirector director, RoleSessionService 
         mind.State = BotMind.Phase.Planning;
         mind.Until = now + PlanningLimit;
         Interlocked.Increment(ref _pathsInFlight);
-        _ = Task.Run(() => nav.FindPath(from.X, from.Y, from.Z, tx, tz, maxNodes: MaxPathNodes)).ContinueWith(found =>
+        int nodes = mind.Companion != null ? FollowPathNodes : MaxPathNodes; // a captain can be on the other side of the map
+        _ = Task.Run(() => nav.FindPath(from.X, from.Y, from.Z, tx, tz, maxNodes: nodes)).ContinueWith(found =>
         {
             Interlocked.Decrement(ref _pathsInFlight); // freed here, whatever becomes of the answer
             if (director.Stopping) return;

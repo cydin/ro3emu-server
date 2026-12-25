@@ -23,8 +23,16 @@ internal sealed class BotCompanion(long homeScene, MapPoint home)
     internal bool Evading { get; set; }
     /// <summary>When it may next step back from monsters at its side.</summary>
     internal TimeSpan NextRetreat { get; set; }
-    /// <summary>When it was last near its captain: too long ago and it catches up at once.</summary>
+    /// <summary>When it was last near its captain, and where and when it last got on while running after him: it is put beside
+    /// him only once it is stuck or hopelessly behind.</summary>
     internal TimeSpan LastNear { get; set; }
+    internal (float X, float Z, TimeSpan At)? Moved { get; set; }
+    /// <summary>Where it last saw its captain on its map: he left there, and it goes there before it follows.</summary>
+    internal (long World, float X, float Z)? Seen { get; set; }
+    /// <summary>Until when it walks there.</summary>
+    internal TimeSpan? WalkOffUntil { get; set; }
+    /// <summary>Where the captain came in on the map he is on now.</summary>
+    internal (long World, MapPoint At)? Arrival { get; set; }
 
     /// <summary>When it may next ask for a map change, a leave, a new leader or a revive.</summary>
     internal TimeSpan NextRequest { get; set; }

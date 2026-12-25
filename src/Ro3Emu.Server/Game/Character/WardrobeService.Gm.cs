@@ -7,6 +7,25 @@ namespace Ro3Emu.Server.Game;
 
 public sealed partial class WardrobeService
 {
+    /// <summary>Lights the looks a solo-world bot is given for good and wears exactly these, by slot (inferred); the looks the
+    /// role may not wear are left out, its hair stays.</summary>
+    internal async Task LightAndWearAsync(GameSession session, IReadOnlyDictionary<int, int> looks)
+    {
+        using var _ = await CharacterService.Lock(session);
+        if (session.Profile.Wardrobe is not { } current) return;
+        var next = current.Clone();
+        next.CurUseAppearances.Clear();
+        foreach (var (slot, id) in looks)
+        {
+            if (Validate(session, current, id, requireOwned: false) != 0) continue;
+            if (!Owns(current, id)) next.AllLightUpAppearances[id] = new DBAppearanceInfo { AppearanceId = id };
+            next.CurUseAppearances[slot] = id;
+        }
+        if (!next.CurUseAppearances.ContainsKey(HairSlot) && current.CurUseAppearances.TryGetValue(HairSlot, out int hair))
+            next.CurUseAppearances[HairSlot] = hair;
+        await CommitAsync(session, next, visible: true);
+    }
+
     /// <summary>
     /// GMWarRobe 251 "lightupallappearance" (preset 86): every WardRobeConfig look the role may own lights for good, a
     /// mount look with its system mount (as a Fashion-shop purchase grants it, so no lit look lacks its mount). (inferred)

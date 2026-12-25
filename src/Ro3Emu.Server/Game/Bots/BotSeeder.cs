@@ -1,5 +1,6 @@
 using System.Globalization;
 using System.Text.Json;
+using Microsoft.Extensions.Options;
 using Romsg;
 using Ro3Emu.Server.Data;
 using Ro3Emu.Server.Data.Config;
@@ -16,7 +17,8 @@ namespace Ro3Emu.Server.Game.Bots;
 /// A world's starting history is ours (inferred); every rule applied on the way is the client's.
 /// </summary>
 public sealed partial class BotSeeder(GameData data, CharacterService character, SkillService skills,
-    CareerSpecialService careers, ILogger<BotSeeder> log) : IRoleLifecycle
+    CareerSpecialService careers, EquipmentService equipment, AppraisalService appraisal, WardrobeService wardrobe,
+    IOptions<ServerOptions> options, ILogger<BotSeeder> log) : IRoleLifecycle
 {
     /// <summary>After the role, its skills, mounts and class items are loaded and its job EXP catch-up is settled (130),
     /// before the quests load (140) and every system that reacts to a level, job, skill or item: nothing they would queue
@@ -35,19 +37,15 @@ public sealed partial class BotSeeder(GameData data, CharacterService character,
     {
         if (!session.IsBot || session.GetSlot(Request) is not { } request || session.Progress is not { } p) return;
         session.SetSlot(Request, null);
-        if (!Needs(request.Profile, p.Level, p.Career)) return;
-        await SeedAsync(session, request.Profile);
-        TaskService.ResumeAtLogin(session);
+        if (Needs(request.Profile, p.Level, p.Career))
+        {
+            await SeedAsync(session, request.Profile);
+            TaskService.ResumeAtLogin(session);
+        }
+        await OutfitAsync(session, request.Profile.School);
     }
 
     private const int NoviceCareer = 1000;
-    /// <summary>The highest quality a seeded piece gets (inferred): 2-3 below level 20, 3-4 above; quality 5 and 6 pieces
-    /// come unappraised (EquipConfig _iIfAppraise) and are a player's later finds.</summary>
-    private const long MaxEarlyQuality = 3, MaxQuality = 4;
-    /// <summary>Real equipment: below the GM and tournament ids, one id per item family (the variants end in 1-9).</summary>
-    private const long GmItems = 90000000, FutureLevel = 999;
-    private const int Accessory = 7, MainHand = 2, OffHand = 3, TwoHanded = 1;
-    private static readonly int[] Armour = [4, 5, 6];
 
     /// <summary>Whether a bot with this profile, now at <paramref name="level"/> in <paramref name="career"/>, still needs its history.</summary>
     internal static bool Needs(BotProfiles.Profile profile, int level, int career) =>
@@ -68,7 +66,7 @@ public sealed partial class BotSeeder(GameData data, CharacterService character,
         // A preset of another school can share no skill with this one's: the bar then takes the bot's own active skills.
         if (bot.Progress?.SkillBar.Values.All(v => v == 0) != false && OwnActive(bot) is { Count: > 0 } own) await skills.GmSkillBarAsync(bot, own);
         if (preset.Queue.Count > 0) await skills.GmSkillQueueAsync(bot, preset.Queue);
-        await WearGearAsync(bot, profile, preset);
+        if (!options.Value.SoloWorld.StrongGear) await WearGearAsync(bot, preset, strong: false);
         foreach (var (id, mount) in preset.Companions) await careers.GmLeaseAsync(bot, id, mount, ride: mount);
         LogSeeded(log, bot.Role?.Name ?? "", profile.Level, profile.Career, profile.JobLevel);
     }
@@ -85,59 +83,6 @@ public sealed partial class BotSeeder(GameData data, CharacterService character,
     private readonly Lazy<Dictionary<(int Group, int Level), (long Id, long Level)>> _activeSkills = new(() =>
         SkillConfig.All(data).Where(r => r.BasicType == 1 && r.IsNormalAtk == 0)
             .GroupBy(r => ((int)r.SkillId, (int)r.Level)).ToDictionary(g => g.Key, g => (g.First().Id, g.First().Level)));
-
-    // ---- gear ----
-
-    private async Task WearGearAsync(GameSession bot, BotProfiles.Profile profile, PresetSteps preset)
-    {
-        int sex = bot.Role?.Sex ?? 1;
-        var wearable = Wearable(profile, sex);
-        var weapon = preset.Weapon is { } w && ItemConfig.Get(data, w) is { } shown ? (Part: (int)shown.EquipPart, shown.SubType) : (Part: 0, SubType: 0L);
-        // The preset's weapon kind, in the best real piece the bot may wear; without a preset its best weapon of any kind.
-        var hand = Best(wearable.Where(i => i.EquipPart == weapon.Part && i.SubType == weapon.SubType), profile.Level)
-            ?? Best(wearable.Where(i => i.EquipPart is TwoHanded or MainHand), profile.Level);
-        var pieces = new List<int>();
-        if (hand is { } main)
-        {
-            pieces.Add((int)main.Id);
-            if (preset.DualWield) pieces.Add((int)main.Id);
-            else if (main.EquipPart == MainHand && Best(wearable.Where(i => i.EquipPart == OffHand), profile.Level) is { } shield) pieces.Add((int)shield.Id);
-        }
-        foreach (int part in Armour)
-            if (Best(wearable.Where(i => i.EquipPart == part), profile.Level) is { } piece) pieces.Add((int)piece.Id);
-        if (Best(wearable.Where(i => i.EquipPart == Accessory), profile.Level) is { } ring) pieces.AddRange([(int)ring.Id, (int)ring.Id]);
-        foreach (int entry in pieces) await WearAsync(bot, entry);
-    }
-
-    private List<ItemConfig> Wearable(BotProfiles.Profile profile, int sex)
-    {
-        long quality = profile.Level < 20 ? MaxEarlyQuality : MaxQuality;
-        return
-        [
-            .. _equipment.Value.Where(i => i.LevelNeed <= profile.Level && i.Quality <= quality
-                && (i.SexNeed == 0 || i.SexNeed == sex) && (i.JobNeed.Length == 0 || i.JobNeed.Contains(0) || i.JobNeed.Contains(profile.Career))),
-        ];
-    }
-
-    /// <summary>The real, already appraised equipment of the client's tables, read once.</summary>
-    private readonly Lazy<ItemConfig[]> _equipment = new(() =>
-    [
-        .. ItemConfig.All(data).Where(i => i.Type == CharacterService.ItemTypeEquip && i.Id < GmItems && i.Id % 10 == 0
-            && i.LevelNeed != FutureLevel && EquipConfig.Get(data, i.EquipId) is not { IfAppraise: 1 }),
-    ]);
-
-    /// <summary>The piece of the highest level need, then quality, then id (a fixed choice per bot level).</summary>
-    private static ItemConfig? Best(IEnumerable<ItemConfig> items, int level) => items
-        .OrderByDescending(i => i.LevelNeed).ThenByDescending(i => i.Quality).ThenBy(i => (i.Id * 31 + level) % 97)
-        .Cast<ItemConfig?>().FirstOrDefault();
-
-    /// <summary>One piece granted and worn through 31400's own rules (as GmCommands' equip step does).</summary>
-    private async Task WearAsync(GameSession bot, int entry)
-    {
-        if (!bot.Items.Any(i => i.Entry == entry && i.Grid == 0)) await character.AddItemAsync(bot, entry, 1);
-        if (bot.Items.Where(i => i.Entry == entry && i.Grid == 0).MaxBy(i => i.Guid) is not { } item) return;
-        await character.EquipAsync(bot, new EquipItemOprReq { ItemGUID = item.Guid, Opr = EquipItemOprType.EquipOprTypeEquip });
-    }
 
     // ---- the client's job presets ----
 
